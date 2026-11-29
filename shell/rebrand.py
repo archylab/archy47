@@ -212,6 +212,12 @@ patch("Services/DesktopWidgetRegistry.qml",
 patch("DMSShell.qml", "    DesktopWidgetLayer {}\n",
       "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n\n    Archy47AgentSpaces {}\n")
 
+# Spotlight's built-in entries (Settings, Notepad, System Monitor, Color Picker, QR
+# Generator, Power, VPN, Clipboard) say "dms" under their name and wear the DMS logo.
+# They show as Archy47's, each with a plain icon for what it does.
+patch("Services/AppSearchService.qml", 'comment: "dms",', 'comment: "Archy47",', count=8)
+patch("Services/AppSearchService.qml", 'icon: "svg+corner:" + dmsLogoPath + "|', 'icon: "material:', count=5)
+
 # Upstream's "What's New" window lists Dux Modular Shell's features under Archy47's
 # version, and opened over the desktop at first login. Archy47's notes live in its README.
 patch("Services/ChangelogService.qml", "readonly property bool changelogEnabled: true",
