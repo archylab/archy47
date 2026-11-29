@@ -50,8 +50,12 @@ export ARCHY47_ROOT DRY_RUN
 ARCHY47_LOG=${XDG_CACHE_HOME:-$HOME/.cache}/archy47/update-$(date +%Y%m%d-%H%M%S).log
 # shellcheck source=lib/common.sh
 source "$ARCHY47_ROOT/lib/common.sh"
+[[ -f $ARCHY47_ROOT/lib/migrations.sh ]] \
+  || die "the repo in ${ARCHY47_ROOT/#$HOME/\~} is older than archy47-update; run its install.sh, or pull it"
 # shellcheck source=lib/migrations.sh
 source "$ARCHY47_ROOT/lib/migrations.sh"
+# shellcheck source=steps/70-branding.sh
+source "$ARCHY47_ROOT/steps/70-branding.sh"   # write_os_release, installed_version
 
 # One update at a time. A pid file rather than flock: background children (git's
 # auto-gc, gpg-agent) would inherit a lock fd and hold it. exec keeps the pid, so the
@@ -89,9 +93,16 @@ root_ready() {
 }
 
 # ---- 1. the repo ---------------------------------------------------------------
+# "v0.1.0 (1a2b3c4)": the release and the exact commit.
+describe() {
+  local commit
+  commit=$(git -C "$ARCHY47_ROOT" rev-parse --short HEAD 2>/dev/null) || commit="no git history"
+  printf 'v%s (%s)' "$(<"$ARCHY47_ROOT/VERSION")" "$commit"
+}
+
 pull_repo() {
   step "Archy47"
-  local r=$ARCHY47_ROOT before after
+  local r=$ARCHY47_ROOT before after old_version new_version
   if [[ ! -d $r/.git ]]; then
     # A copy without git history (USB image, install-to-disk, VM test): make it a
     # checkout of the real repo in place, which keeps untracked files like prebuilt/.
@@ -102,8 +113,11 @@ pull_repo() {
     fi
     run git -C "$r" init -q
     run git -C "$r" remote add origin "$ARCHY47_URL.git"
-    if run git -C "$r" fetch -q --depth 1 origin main && run git -C "$r" checkout -q -f -B main origin/main; then
-      ok "v$(<"$r/VERSION"), now a git checkout"
+    # clean: drop files the release doesn't have (they'd block later pulls); ignored
+    # ones like prebuilt/ stay.
+    if run git -C "$r" fetch -q --depth 1 origin main && run git -C "$r" checkout -q -f -B main origin/main \
+       && run git -C "$r" clean -fdq; then
+      ok "$(describe), now a git checkout"
     else
       rm -rf "$r/.git"
       warn "couldn't fetch $ARCHY47_URL; using the copy in ${r/#$HOME/\~} as it is"
@@ -114,24 +128,34 @@ pull_repo() {
   if [[ $DRY_RUN = 1 ]]; then
     if git -C "$r" fetch -q 2>>"$LOG" && git -C "$r" rev-parse -q --verify '@{u}' >/dev/null; then
       INCOMING=$(git -C "$r" rev-list --count "HEAD..@{u}")
+      old_version=$(<"$r/VERSION")
+      new_version=$(git -C "$r" show '@{u}:VERSION' 2>/dev/null || echo "$old_version")
       NEW_MIGRATIONS=$(git -C "$r" diff --name-only --diff-filter=A HEAD '@{u}' -- migrations/ \
                        | sed -n 's|^migrations/\([0-9][^/]*\)\.sh$|\1|p')
       info "[dry-run] would pull $INCOMING new commit(s) into ${r/#$HOME/\~}"
-      ok "$INCOMING new commit(s)"
+      if [[ $new_version != "$old_version" ]]; then
+        ok "v$old_version -> v$new_version, $INCOMING new commit(s)"
+      else
+        ok "$(describe), $INCOMING new commit(s)"
+      fi
     else
       ok "couldn't fetch; would use the repo as it is"
     fi
     return 0
   fi
+  old_version=$(<"$r/VERSION")
   if ! run git -C "$r" pull -q --ff-only; then
     warn "couldn't pull ${r/#$HOME/\~} (offline, or local changes); using it as it is"
     return 0
   fi
   after=$(git -C "$r" rev-parse HEAD)
+  new_version=$(<"$r/VERSION")
   if [[ $before = "$after" ]]; then
-    ok "v$(<"$r/VERSION"), up to date"
+    ok "$(describe), up to date"
+  elif [[ $new_version != "$old_version" ]]; then
+    ok "v$old_version -> $(describe), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
   else
-    ok "v$(<"$r/VERSION"), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
+    ok "$(describe), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
   fi
 }
 
@@ -206,6 +230,22 @@ refresh_self() {
   install_root_file system/usr/local/bin/archy47-update "$dest" 755 || warn "couldn't update $dest"
 }
 
+# A new release: /etc/os-release gets its version (one root step, only when it changed).
+refresh_version() {
+  local want have
+  declare -F installed_version >/dev/null || return 0   # a repo from before versioned updates
+  want=$(<"$ARCHY47_ROOT/VERSION")
+  have=$(installed_version)
+  [[ $have = "$want" ]] && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would set os-release to Archy47 $want (now: ${have:-none})"
+    return 0
+  fi
+  root_ready
+  write_os_release
+  ok "os-release: Archy47 $want"
+}
+
 main() {
   if [[ -z ${ARCHY47_UPDATE_CONTINUED:-} ]]; then
     printf '\n  %sArchy47 update%s  %s%s%s\n\n' "$C_B" "$C_OFF" "$C_DIM" "${ARCHY47_ROOT/#$HOME/\~}" "$C_OFF"
@@ -225,12 +265,13 @@ main() {
   fi
   ((UPGRADE)) && upgrade_system
   run_migrations
+  refresh_version
   refresh_self
   [[ $STEP_OPEN = 1 ]] && ok ""
   if [[ $DRY_RUN = 1 ]]; then
     printf '\n  Dry run finished. Nothing was changed.\n\n'
   else
-    printf '\n  %s%sArchy47 is up to date.%s %sLog: %s%s\n\n' "$C_ACC" "$C_B" "$C_OFF" "$C_DIM" "$LOG" "$C_OFF"
+    printf '\n  %s%sArchy47 %s is up to date.%s %sLog: %s%s\n\n' "$C_ACC" "$C_B" "$(describe)" "$C_OFF" "$C_DIM" "$LOG" "$C_OFF"
   fi
 }
 

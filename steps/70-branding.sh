@@ -1,11 +1,23 @@
 # shellcheck shell=bash
 # The Archy47 name and logo: os-release, the boot menu, fastfetch and the icon theme.
 
+# /etc/os-release says Archy47 and its version (also run by archy47-update when VERSION changes).
+OS_RELEASE=${ARCHY47_OS_RELEASE:-/usr/share/archy47/os-release}
+write_os_release() {
+  sed -e "s|@VERSION@|$(<"$ARCHY47_ROOT/VERSION")|" -e "s|@URL@|$ARCHY47_URL|g" "$ARCHY47_ROOT/branding/os-release.in" \
+    | write_root_file "$OS_RELEASE"
+  install_root_file branding/apply-os-release /usr/local/lib/archy47/apply-os-release 755
+  install_root_file branding/pacman-hooks/archy47-os-release.hook /etc/pacman.d/hooks/archy47-os-release.hook
+  as_root /usr/local/lib/archy47/apply-os-release
+}
+
+# The version this machine says it runs (empty if it never had Archy47's os-release).
+installed_version() { sed -n 's/^VERSION="\(.*\)"$/\1/p' "$OS_RELEASE" 2>/dev/null || true; }
+
 install_branding() {
   step "Look and feel"
-  local version url size
+  local version size
   version=$(<"$ARCHY47_ROOT/VERSION")
-  url=$ARCHY47_URL
 
   install_root_file branding/logo/logo.ansi /usr/share/archy47/logo.ansi
   install_root_file branding/logo/logo.svg /usr/share/archy47/logo.svg
@@ -16,11 +28,7 @@ install_branding() {
   as_root rm -f /usr/share/archy47/logo.txt   # the older text logo
   has_cmd gtk-update-icon-cache && as_root gtk-update-icon-cache -qtf /usr/share/icons/hicolor
 
-  sed -e "s|@VERSION@|$version|" -e "s|@URL@|$url|g" "$ARCHY47_ROOT/branding/os-release.in" \
-    | write_root_file /usr/share/archy47/os-release
-  install_root_file branding/apply-os-release /usr/local/lib/archy47/apply-os-release 755
-  install_root_file branding/pacman-hooks/archy47-os-release.hook /etc/pacman.d/hooks/archy47-os-release.hook
-  as_root /usr/local/lib/archy47/apply-os-release
+  write_os_release
   info "os-release: Archy47 $version (Arch's original stays in /usr/lib/os-release)"
 
   if [[ $BOOTLOADER = systemd-boot && $DRY_RUN = 1 ]]; then

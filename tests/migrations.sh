@@ -21,11 +21,12 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/fake-sudo" <<EOF
 #!/bin/sh
 echo "\$*" >> "$TMP/root.log"
-case "\$*" in *" /usr/"*) exit 0 ;; esac
+case " \$* " in *" /usr/"*|*" /etc/"*) exit 0 ;; esac
 exec "\$@"
 EOF
 chmod +x "$TMP/bin/fake-sudo"
-export ARCHY47_SUDO=$TMP/bin/fake-sudo
+export ARCHY47_SUDO=$TMP/bin/fake-sudo ARCHY47_OS_RELEASE=$TMP/os-release
+VERSION=$(<"$ARCHY47_ROOT/VERSION")
 
 FAILS=0 COUNT=0
 expect() {   # expect LABEL GOT WANT
@@ -69,9 +70,19 @@ expect "ran once each, oldest first" "$(flat < "$RAN")" "early a b c"
 expect "user ones recorded per user" "$(ls "$MIGRATION_STATE" | flat)" "1700000100-a 1700000300-c 900000000-early"
 expect "system one recorded per machine" "$(ls "$MIGRATION_SYSTEM_STATE")" "1700000200-b"
 expect "installs itself to /usr/local/bin" "$(grep -c 'install -Dm755 .*/usr/local/bin/archy47-update' "$TMP/root.log")" 1
+expect "os-release gets the version" "$(grep -c "^VERSION=\"$VERSION\"$" "$ARCHY47_OS_RELEASE") $(grep -cx /usr/local/lib/archy47/apply-os-release "$TMP/root.log")" "1 1"
+expect "says the version and commit" "$(grep -cE "Archy47 v$VERSION \(([0-9a-f]{7,}|no git history)\) is up to date" "$TMP/out")" 1
+: > "$TMP/root.log"
 update; st=$?
+expect "same version: os-release left alone" "$(grep -cx /usr/local/lib/archy47/apply-os-release "$TMP/root.log")" 0
 expect "second run: nothing runs again" "$st $(flat < "$RAN")" "0 early a b c"
 expect "second run says none" "$(grep -c 'none to run' "$TMP/out")" 1
+
+sed -i 's/^VERSION=.*/VERSION="0.0.1"/' "$ARCHY47_OS_RELEASE"
+update --dry-run
+expect "--dry-run: would set the new version" "$(grep -c "would set os-release to Archy47 $VERSION (now: 0.0.1)" "$TMP/out")" 1
+update
+expect "new version: os-release updated" "$(grep -c "^VERSION=\"$VERSION\"$" "$ARCHY47_OS_RELEASE")" 1
 
 echo "== one update at a time"
 LOCK=$XDG_STATE_HOME/archy47/update.pid

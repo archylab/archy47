@@ -215,6 +215,19 @@ tools/test-vm.sh install              # fresh Arch VM, runs the installer in it
 tools/test-vm.sh gui                  # look at the result (login: archy47 / archy47)
 ```
 
+**Releasing:** installs follow `main`; a release names a point on it. Bump `VERSION`
+(0.1.0 → 0.1.1 for fixes, 0.2.0 for new features), commit, then tag it with the release
+notes as the message and push both:
+
+```sh
+git tag -a v0.1.1 -m "Archy47 0.1.1" -m "What changed, in a few lines."
+git push origin main v0.1.1
+```
+
+The Release workflow checks the tag matches `VERSION`, runs the tests and publishes the
+GitHub release from the tag message. `archy47-update` shows the version and commit
+(`v0.1.1 (1a2b3c4)`) and updates `/etc/os-release` when the version changes.
+
 **Adding a laptop:** copy `hardware/predator-triton-500se` to `hardware/<model>`, set `NAME`,
 `MODELS` (from `/sys/class/dmi/id/product_name`) and `STATUS=wip` in `profile.conf`, change
 what the laptop needs, test it, and open a pull request.
