@@ -22,10 +22,13 @@ hl = {
 
 dofile("config/hypr/user/input.lua")
 
-local swipe
+local swipe, up, down
 for _, g in ipairs(gestures) do
   if g.fingers == 3 and g.direction == "horizontal" then swipe = g end
+  if g.fingers == 3 and g.direction == "up" then up = g end
+  if g.fingers == 3 and g.direction == "down" then down = g end
 end
+assert(up and down, "no 3-finger up/down gestures")
 assert(swipe and type(swipe.action) == "table", "no 3-finger horizontal gesture with start/update/finish")
 
 -- Play one swipe: deltas spread over a start and a few updates.
@@ -65,6 +68,20 @@ state.grouped = false
 
 state.special = "special:magic"
 expect("scratchpad open: workspace as usual", play(-200), "workspace e+1")
+
+print("== 3-finger swipe up/down")
+local function vertical(g)
+  dispatched = {}
+  g.action()
+  local d = dispatched[1]
+  return d and d.name == "exec_cmd" and d.arg or "nothing"
+end
+state.special = nil
+expect("desktop, up: overview", vertical(up), "dms ipc call hypr openOverview")
+expect("desktop, down: close overview", vertical(down), "dms ipc call hypr closeOverview")
+state.special = "special:agent"
+expect("agents open, up: next agent space", vertical(up), "archy47-agent space next")
+expect("agents open, down: previous agent space", vertical(down), "archy47-agent space prev")
 
 print()
 if fails > 0 then print(fails .. " of " .. count .. " failed"); os.exit(1) end

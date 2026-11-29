@@ -21,6 +21,8 @@ unfocused-split-opacity = 0.82
 
 cursor-style = bar
 cursor-style-blink = true
-confirm-close-surface = false
+# Super + Q (or closing a split) asks first while something is running in it, e.g. an
+# agent mid-task; a terminal sitting at a plain shell prompt closes straight away.
+confirm-close-surface = true
 gtk-single-instance = true
 shell-integration-features = no-cursor,sudo,title

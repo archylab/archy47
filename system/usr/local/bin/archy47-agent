@@ -1,15 +1,25 @@
 #!/bin/sh
 # Archy47 agent surface: a drop-down area for AI agents (Super + A), each agent a split.
-#   archy47-agent             run the default agent (used inside a console window)
-#   archy47-agent run <cmd>   run that agent (used inside a console window)
-#   archy47-agent toggle      show/hide the surface (starts the default agent if empty)
-#   archy47-agent pick        choose an agent from a menu and add it as a split
-#   archy47-agent add <cmd>   add that agent as a split (e.g. claude, codex, agy, grok)
-#   archy47-agent shuffle     focus the next agent on the surface (next tab when tabbed)
-#   archy47-agent set <cmd>   choose the default agent
-#   archy47-agent show        print the default agent
-#   archy47-agent restart     close every agent window on the surface
-conf="${XDG_CONFIG_HOME:-$HOME/.config}/archy47/agent"
+# Agents are grouped into spaces, listed in the surface's left sidebar: each space has
+# its own agents; the surface shows the current space's and parks the others.
+#   archy47-agent              run the default agent (used inside a console window)
+#   archy47-agent run <cmd>    run that agent (used inside a console window)
+#   archy47-agent toggle       show/hide the surface (starts the default agent if empty)
+#   archy47-agent pick         choose an agent from a menu and add it as a split
+#   archy47-agent add <cmd>    add that agent as a split (e.g. claude, codex, agy, grok)
+#   archy47-agent shuffle      focus the next agent on the surface (next tab when tabbed)
+#   archy47-agent space <name|next|prev>  switch to that space (made if new)
+#   archy47-agent space new [name]  make a space (asks for a name) and switch to it
+#   archy47-agent space remove <name>  remove a space and close its agents
+#   archy47-agent spaces       list the spaces: name, agents, * for the current one
+#   archy47-agent set <cmd>    choose the default agent
+#   archy47-agent show         print the default agent
+#   archy47-agent restart      close every agent window, in every workspace
+confdir="${XDG_CONFIG_HOME:-$HOME/.config}/archy47"
+conf="$confdir/agent"
+space_file="$confdir/agent-space"
+spaces_list="$confdir/agent-spaces"   # space names, one per line, in sidebar order
+DEFAULT_SPACE=main
 
 # Installed agents, one "command:Name" per line, in preference order.
 installed() {
@@ -29,10 +39,48 @@ default_agent() {
   installed | head -n1 | cut -d: -f1
 }
 
-count() { hyprctl clients | grep -c 'class: archy47\.agent$'; }
+# ---- spaces ----------------------------------------------------------------------
+current_space() {
+  s=
+  [ -s "$space_file" ] && s=$(head -n1 "$space_file")
+  printf '%s\n' "${s:-$DEFAULT_SPACE}"
+}
+# Space names: the saved list, then the current one and any with parked agents if
+# missing from it, each once.
+spaces() {
+  { [ -f "$spaces_list" ] && cat "$spaces_list"
+    current_space
+    agent_windows | awk '$2 ~ /^special:agents-/ { sub(/^special:agents-/, "", $2); print $2 }'
+  } | awk '/^[A-Za-z0-9_-]+$/ && !seen[$0]++'
+}
+# Names double as Hyprland workspace names: letters, digits, - and _ only.
+clean_name() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr -s ' ' '-' | tr -cd 'A-Za-z0-9_-'; }
+parked() { printf 'special:agents-%s' "$1"; }
+remember_space() {
+  mkdir -p "$confdir"
+  grep -qxF -- "$1" "$spaces_list" 2>/dev/null || printf '%s\n' "$1" >> "$spaces_list"
+}
+# Agents in a space.
+agents_in() {
+  if [ "$1" = "$(current_space)" ]; then count; else on "$(parked "$1")" | grep -c .; fi
+}
+
+# ---- windows ---------------------------------------------------------------------
+# Agent windows as "<address> <workspace name>", one per line.
+agent_windows() {
+  hyprctl clients | awk '
+    /^Window /               { addr = "0x" $2; ws = "" }
+    /^[[:space:]]+workspace:/ { ws = $NF; gsub(/[()]/, "", ws) }
+    /^[[:space:]]+class: archy47\.agent$/ { print addr, ws }'
+}
+on() { agent_windows | awk -v ws="$1" '$2 == ws { print $1 }'; }
+count() { on special:agent | grep -c .; }
 # hyprctl prints it as "special workspace: <id> (special:agent)".
 shown() { hyprctl monitors | grep -q 'special workspace: .*(special:agent)'; }
 show_surface() { hyprctl dispatch 'hl.dsp.workspace.toggle_special("agent")' >/dev/null; }
+move_silent() {
+  hyprctl dispatch "hl.dsp.window.move({ workspace = \"$2\", window = \"address:$1\", follow = false })" >/dev/null
+}
 
 # New console window; the window rule puts it on special:agent, which shows the surface.
 launch() {
@@ -40,11 +88,93 @@ launch() {
     -e archy47-agent run "$1" >/dev/null 2>&1
 }
 
+# Make <name> the current space: park the agents on the surface, bring that space's
+# agents onto it (starting the default agent if it has none), show it.
+switch_space() {
+  new=$(clean_name "$1") cur=$(current_space)
+  [ -n "$new" ] || { echo "not a space name: $1 (letters, digits, - and _)" >&2; return 1; }
+  remember_space "$cur"; remember_space "$new"
+  if [ "$new" != "$cur" ]; then
+    incoming=$(on "$(parked "$new")")
+    outgoing=$(on special:agent)
+    # In first, then out, so the surface never empties (an empty one closes).
+    for a in $incoming; do move_silent "$a" special:agent; done
+    for a in $outgoing; do move_silent "$a" "$(parked "$cur")"; done
+    printf '%s\n' "$new" > "$space_file"
+    set -- $incoming
+    [ -n "$1" ] && hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/dev/null
+  fi
+  if [ "$(count)" -eq 0 ]; then launch "$(default_agent)"; return; fi
+  shown || show_surface
+}
+
+# "next" / "prev": the space after or before the current one, wrapping round.
+step_space() {
+  cur=$(current_space)
+  spaces | awk -v cur="$cur" -v dir="$1" '
+    { s[NR] = $0; if ($0 == cur) i = NR }
+    END {
+      if (NR == 0) exit
+      if (!i) { print s[1]; exit }
+      j = dir == "next" ? i % NR + 1 : (i + NR - 2) % NR + 1
+      print s[j]
+    }'
+}
+
+list_spaces() {
+  cur=$(current_space) wins=$(agent_windows)
+  spaces | while read -r s; do
+    if [ "$s" = "$cur" ]; then ws=special:agent; mark='*'; else ws=$(parked "$s"); mark='-'; fi
+    n=$(printf '%s\n' "$wins" | awk -v ws="$ws" '$2 == ws' | grep -c .)
+    printf '%s\t%s\t%s\n' "$s" "$n" "$mark"
+  done
+}
+
+# The first free "space-N".
+next_name() {
+  i=2
+  while spaces | grep -qxF "space-$i"; do i=$((i + 1)); done
+  printf 'space-%s\n' "$i"
+}
+
+new_space() {
+  name=$1
+  if [ -z "$name" ]; then
+    suggest=$(next_name)
+    name=$(dms dmenu --prompt-only -p "New space name (empty: $suggest):") || exit 0
+    [ -n "$(clean_name "$name")" ] || name=$suggest
+  fi
+  switch_space "$name"
+}
+
+# Remove a space and close its agents. The current space hands over to the next one
+# first; the last space can't be removed.
+remove_space() {
+  s=$(clean_name "$1")
+  [ -n "$s" ] || { echo "usage: archy47-agent space remove <name>" >&2; exit 1; }
+  spaces | grep -qxF -- "$s" || { echo "no space called $s" >&2; exit 1; }
+  if [ "$(spaces | grep -c .)" -le 1 ]; then
+    echo "$s is the only space" >&2; exit 1
+  fi
+  if [ "$s" = "$(current_space)" ]; then
+    switch_space "$(step_space next)" >/dev/null   # parks $s's agents
+  fi
+  # Each agent is its own Ghostty process: end it, so Ghostty's "close while running?"
+  # prompt doesn't appear on a hidden workspace (the sidebar asked already).
+  for a in $(on "$(parked "$s")"); do
+    pid=$(hyprctl clients | awk -v a="Window ${a#0x}" '
+      index($0, a) == 1 { hit = 1 } hit && /^[[:space:]]+pid:/ { print $2; exit }')
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  done
+  [ -f "$spaces_list" ] && { grep -vxF -- "$s" "$spaces_list" > "$spaces_list.tmp"; mv "$spaces_list.tmp" "$spaces_list"; }
+  :
+}
+
 case "$1" in
   set)
     shift
     [ -n "$1" ] || { echo "usage: archy47-agent set <command>" >&2; exit 1; }
-    mkdir -p "$(dirname "$conf")" && printf '%s\n' "$*" > "$conf"
+    mkdir -p "$confdir" && printf '%s\n' "$*" > "$conf"
     echo "default agent: $*"
     ;;
   show) default_agent ;;
@@ -83,7 +213,21 @@ All agents  (all)"
       hyprctl dispatch 'hl.dsp.window.cycle_next()' >/dev/null
     fi
     ;;
-  restart) pkill -f -- '--class=archy47.agent' && echo 'agent windows closed' ;;
+  space)
+    case "$2" in
+      "") echo "usage: archy47-agent space <name|next|prev|new|remove>" >&2; exit 1 ;;
+      new) new_space "$3" ;;
+      remove) remove_space "$3" ;;
+      next|prev)
+        s=$(step_space "$2")
+        [ -n "$s" ] || exit 0
+        switch_space "$s"
+        ;;
+      *) switch_space "$2" ;;
+    esac
+    ;;
+  spaces) list_spaces ;;
+  restart) pkill -f -- '--class=archy47.agent ' && echo 'agent windows closed' ;;
   run|"")
     agent=${2:-$(default_agent)}
     cd "$HOME" || exit
@@ -99,5 +243,5 @@ All agents  (all)"
     fi
     exec "${SHELL:-/bin/bash}"
     ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

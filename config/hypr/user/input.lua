@@ -53,9 +53,19 @@ hl.gesture({
 
 -- Touchpad: 3-finger swipe up opens the workspace overview (same as Super+Tab:
 -- see every workspace, drag windows between them, find a window); swipe down closes it.
+-- With the agent surface open, up and down switch agent space instead (next and
+-- previous in the surface's sidebar).
 hl.gesture({ fingers = 3, direction = "up", action = function()
-  hl.dispatch(hl.dsp.exec_cmd("dms ipc call hypr openOverview"))
+  if agent_surface_open() then
+    hl.dispatch(hl.dsp.exec_cmd("archy47-agent space next"))
+  else
+    hl.dispatch(hl.dsp.exec_cmd("dms ipc call hypr openOverview"))
+  end
 end })
 hl.gesture({ fingers = 3, direction = "down", action = function()
-  hl.dispatch(hl.dsp.exec_cmd("dms ipc call hypr closeOverview"))
+  if agent_surface_open() then
+    hl.dispatch(hl.dsp.exec_cmd("archy47-agent space prev"))
+  else
+    hl.dispatch(hl.dsp.exec_cmd("dms ipc call hypr closeOverview"))
+  end
 end })

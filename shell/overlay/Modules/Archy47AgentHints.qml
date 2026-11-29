@@ -36,6 +36,7 @@ Variants {
             { keys: ["Super", "Alt", "A"], label: "Shuffle" },
             { keys: ["Super", "←→"], label: "Focus" },
             { keys: ["3 fingers", "←→"], label: "Swipe agents" },
+            { keys: ["3 fingers", "↑↓"], label: "Swipe spaces" },
             { keys: ["Super", "G"], label: "Tabs" },
             { keys: ["Super", "Q"], label: "Close" }
         ]

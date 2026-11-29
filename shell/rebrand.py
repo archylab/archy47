@@ -207,9 +207,10 @@ patch("Services/DesktopWidgetRegistry.qml",
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n',
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n            lockOnly: true,\n')
 
-# Shortcut hints shown while the agent surface (Super + A) is open
-# (shell/overlay/Modules/Archy47AgentHints.qml).
-patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n")
+# Shortcut hints and the spaces sidebar shown while the agent surface (Super + A) is open
+# (shell/overlay/Modules/Archy47AgentHints.qml, Archy47AgentSpaces.qml).
+patch("DMSShell.qml", "    DesktopWidgetLayer {}\n",
+      "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n\n    Archy47AgentSpaces {}\n")
 
 # Upstream's "What's New" window lists Dux Modular Shell's features under Archy47's
 # version, and opened over the desktop at first login. Archy47's notes live in its README.

@@ -10,11 +10,14 @@ hl.window_rule({
 
 -- Agent surface (Super + A): a full-height area for AI agents over a dimmed desktop.
 -- Each agent is a tiled window on special:agent, so several sit side by side
--- (Super + Shift + + adds one).
+-- (Super + Shift + + adds one). Agents belong to spaces (the sidebar on the left, see
+-- archy47-agent): the current space's agents are on special:agent, the others wait
+-- on special:agents-<name>, which is never shown.
 hl.workspace_rule({
   workspace = "special:agent",
   animation = "slidevert",
-  gaps_out = { top = 8, right = 24, bottom = 62, left = 24 },  -- bottom: room for the shortcut hints
+  -- left: room for the spaces sidebar; bottom: for the shortcut hints (shell/overlay).
+  gaps_out = { top = 8, right = 24, bottom = 62, left = 208 },
 })
 hl.window_rule({
   name = "agent-console",
@@ -44,13 +47,17 @@ hl.on("window.open", function(w)
   if not target then return end
   moved_at[w.address] = os.time()
   hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address, follow = false }))
-  if not last_agent then  -- e.g. right after a config reload: any agent will do
-    for _, a in ipairs(hl.get_windows() or {}) do
-      if a.class == "archy47.agent" then last_agent = a.address break end
+  -- Give focus back to an agent on the surface: the last one used if it is still there
+  -- (agents of other workspaces are parked on special:agents-<name>), else any.
+  local back = nil
+  for _, a in ipairs(hl.get_windows() or {}) do
+    if a.class == "archy47.agent" and a.workspace and a.workspace.name == "special:agent" then
+      if a.address == last_agent or not back then back = a.address end
     end
   end
-  if last_agent then
-    hl.dispatch(hl.dsp.focus({ window = "address:" .. last_agent }))
+  if back then
+    last_agent = back
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. back }))
   end
 end)
 
