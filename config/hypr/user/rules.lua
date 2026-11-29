@@ -94,6 +94,15 @@ hl.on("window.destroy", function(w)
   if w and w.address == last_agent then last_agent = nil end
 end)
 
+-- Clicking an agent's desktop notification asks Hyprland to activate that terminal, which
+-- (focus_on_activate is off) marks it urgent. Bring it forward: its space, the surface,
+-- focused. Agent terminals don't ask for attention on a bell (archy47-agent launch), so
+-- only a click does this, never an agent that merely rings.
+hl.on("window.urgent", function(w)
+  if not w or w.class ~= "archy47.agent" then return end
+  hl.dispatch(hl.dsp.exec_cmd("archy47-agent focus " .. w.address))
+end)
+
 -- While the agent surface is showing it is the only thing in focus, so no window has a
 -- border: the desktop windows behind it lose theirs too (the colours go transparent
 -- rather than the border size changing, so nothing behind re-lays out). Closing the

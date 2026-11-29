@@ -12,6 +12,8 @@
 #   archy47-agent space new [name]  make a space (asks for a name) and switch to it
 #   archy47-agent space remove <name>  remove a space and close its agents
 #   archy47-agent spaces       list the spaces: name, agents, * for the current one
+#   archy47-agent focus <addr> show that agent window: its space, the surface, focused
+#                              (Hyprland runs this when you click an agent's notification)
 #   archy47-agent set <cmd>    choose the default agent
 #   archy47-agent show         print the default agent
 #   archy47-agent restart      close every agent window, in every workspace
@@ -84,8 +86,11 @@ show_surface() { hyprctl dispatch 'hl.dsp.workspace.toggle_special("agent")' >/d
 move_cmd() { printf 'hl.dsp.window.move({ workspace = "%s", window = "address:%s", follow = false })' "$2" "$1"; }
 
 # New console window; the window rule puts it on special:agent, which shows the surface.
+# Bells don't ask for attention: Hyprland would mark the window urgent, and an urgent
+# agent is brought forward (see focus_agent). Only a notification click should do that.
 launch() {
   setsid -f ghostty --class=archy47.agent --gtk-single-instance=false \
+    --bell-features=no-system,no-audio,no-attention,title,no-border \
     -e archy47-agent run "$1" >/dev/null 2>&1
 }
 
@@ -115,6 +120,22 @@ switch_space() {
   fi
   if [ "$(count)" -eq 0 ]; then launch "$(default_agent)"; return; fi
   shown || show_surface
+}
+
+# Bring one agent window forward wherever it is: switch to its space if it's parked,
+# show the surface, focus it. Hyprland calls this when an agent window turns urgent,
+# which happens when you click that agent's desktop notification.
+focus_agent() {
+  addr=$1
+  case "$addr" in 0x*) ;; *) addr="0x$addr" ;; esac
+  ws=$(agent_windows | awk -v a="$addr" '$1 == a { print $2 }')
+  [ -n "$ws" ] || { echo "not an agent window: $1" >&2; return 1; }
+  case "$ws" in
+    special:agent) shown || show_surface ;;
+    special:agents-*) switch_space "${ws#special:agents-}" ;;
+    *) ;;  # not on the surface (moved by hand): just focus it below
+  esac
+  hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
 }
 
 # "next" / "prev": the space after or before the current one, wrapping round.
@@ -236,6 +257,10 @@ All agents  (all)"
     esac
     ;;
   spaces) list_spaces ;;
+  focus)
+    [ -n "$2" ] || { echo "usage: archy47-agent focus <window address>" >&2; exit 1; }
+    focus_agent "$2"
+    ;;
   restart) pkill -f -- '--class=archy47.agent ' && echo 'agent windows closed' ;;
   run|"")
     agent=${2:-$(default_agent)}
