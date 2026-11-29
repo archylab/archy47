@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Update
+Comment=Update Archy47 and every package in a terminal: pulls Archy47, runs pacman -Syu, applies fixes
+Exec=ghostty "--title=Update Archy47" --wait-after-command=true -e /usr/local/bin/archy47-update
+Icon=system-software-update
+Terminal=false
+Categories=System;
+Keywords=upgrade;pacman;packages;archy47;migrations;

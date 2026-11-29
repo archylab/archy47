@@ -75,6 +75,7 @@ where everything lives.
 | **Screenshot: Capture Area**, **Screenshot: Fullscreen** | To the clipboard and Pictures/Screenshots (also Print / Shift+Print) |
 | **Screen Recording: Record Area**, **Record Fullscreen**, **Stop** | Video to Videos/Recordings, file copied to the clipboard (also Ctrl+Print / Ctrl+Shift+Print; press again to stop) |
 | **Theme** | Recolour everything |
+| **Update** | Update Archy47 and every package, in a terminal (`archy47-update`) |
 
 Also: GitHub CLI, git set up with your name and email, PipeWire audio, Bluetooth,
 NetworkManager, power profiles, zram swap. Steam, gamemode and MangoHud with `--gaming`.
@@ -161,6 +162,9 @@ Both erase the target disk and leave the running system untouched.
 archy47-update             # pull Archy47, upgrade the system (pacman -Syu), run new migrations
 archy47-update --dry-run   # what it would do; changes nothing
 ```
+
+Or open **Update** from the launcher (Super+Space): it runs the same command in a
+terminal, which stays open until you press a key.
 
 Fixes reach existing installs as **migrations**: small scripts in `migrations/`, named
 `<unix time>-<what>.sh`, that change only what's needed (one line of a config, say) and

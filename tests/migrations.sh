@@ -178,6 +178,22 @@ expect "rejected: fails, old file put back" "$MIGRATION_STATUS $(grep -cxF -- "$
 fake_hypr broken; migrate
 expect "already broken before: applies, doesn't fail" "$MIGRATION_STATUS $(cmp -s "$LOOK" "$NEW" && echo same)" "0 same"
 
+echo "== 1795993985-update-launcher-entry"
+E=1795993985-update-launcher-entry
+export ARCHY47_APPLICATIONS=$TMP/applications
+: > "$TMP/root.log"
+expect "is a system migration" "$(migration_scope $E)" system
+run_migration $E >>"$TMP/out2" 2>&1
+expect "installs the entry as root" "$MIGRATION_STATUS $(grep -c "install -Dm644 .*/archy47-update.desktop $TMP/applications/archy47-update.desktop" "$TMP/root.log")" "0 1"
+mkdir -p "$ARCHY47_APPLICATIONS"; cp "$ARCHY47_ROOT/system/usr/local/share/applications/archy47-update.desktop" "$ARCHY47_APPLICATIONS/"
+: > "$TMP/root.log"; run_migration $E >>"$TMP/out2" 2>&1
+expect "already there: no root call" "$MIGRATION_STATUS $(wc -l < "$TMP/root.log")" "0 0"
+expect "entry runs archy47-update in a terminal" \
+  "$(grep -c '^Exec=ghostty .*-e /usr/local/bin/archy47-update$' "$ARCHY47_ROOT/system/usr/local/share/applications/archy47-update.desktop")" 1
+if has_cmd desktop-file-validate; then
+  expect "entry passes desktop-file-validate" "$(desktop-file-validate "$ARCHY47_ROOT/system/usr/local/share/applications/archy47-update.desktop" 2>&1)" ""
+fi
+
 echo
 if ((FAILS)); then echo "$FAILS of $COUNT failed"; exit 1; fi
 echo "all $COUNT passed"
