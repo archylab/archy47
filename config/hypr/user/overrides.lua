@@ -6,6 +6,10 @@ hl.config({
     -- Mouse: drag a window's border or the gap next to it to resize (DMS turns this off)
     resize_on_border = true,
   },
+  -- The pointer stays where you left it: switching workspace (keys, scroll, swipe,
+  -- overview), moving focus or changing display never warps or centres it on a window.
+  -- (Overrides DMS Settings > Cursor warp options.)
+  cursor = { no_warps = true, warp_on_change_workspace = 0, warp_on_toggle_special = 0, warp_on_monitor_change = 0 },
 })
 
 -- Tabs (Super + G groups windows into tabs): soft browser-style tabs instead of

@@ -51,7 +51,9 @@ end, "Cycle windows")
 
 -- Arrows: Super = focus, +Shift = move, +Alt = swap, +Ctrl = resize
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
-  bind(M(dir),           hl.dsp.focus({ direction = dir }),       "Focus " .. dir)
+  if dir == "left" or dir == "right" then  -- Super + Up/Down cycle workspaces (below)
+    bind(M(dir),         hl.dsp.focus({ direction = dir }),       "Focus " .. dir)
+  end
   bind(M("SHIFT + " .. dir), hl.dsp.window.move({ direction = dir }), "Move window " .. dir)
   bind(M("ALT + " .. dir),   hl.dsp.window.swap({ direction = dir }), "Swap window " .. dir)
 end
@@ -67,6 +69,18 @@ for i = 1, 10 do
   bind(M(key),             hl.dsp.focus({ workspace = i }),       "Workspace " .. i)
   bind(M("SHIFT + " .. key), hl.dsp.window.move({ workspace = i }), "Move window to workspace " .. i)
 end
+-- Super + Up/Down: previous/next workspace on this monitor, wrapping around.
+-- Repeats while held. The pointer stays exactly where it was (no warp to the new
+-- workspace's window), so the mouse never jumps.
+local function cycle_workspace(delta)
+  return function()
+    local pos = hl.get_cursor_pos()
+    hl.dispatch(hl.dsp.focus({ workspace = delta }))
+    if pos then hl.dispatch(hl.dsp.cursor.move({ x = pos.x, y = pos.y })) end
+  end
+end
+bind(M("down"), cycle_workspace("m+1"), "Next workspace",     { repeating = true })
+bind(M("up"),   cycle_workspace("m-1"), "Previous workspace", { repeating = true })
 bind(M("S"),         hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send window to scratchpad")
 
