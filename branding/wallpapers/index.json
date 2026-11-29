@@ -1,0 +1,202 @@
+{
+ "predarch-amber.png": {
+  "hue": 23.8,
+  "colourful": 0.758,
+  "accent": "#e6772e"
+ },
+ "predarch-city-01.png": {
+  "hue": 335.2,
+  "colourful": 0.775,
+  "accent": "#e62e7a"
+ },
+ "predarch-city-02.png": {
+  "hue": 329.7,
+  "colourful": 0.573,
+  "accent": "#e62e8b"
+ },
+ "predarch-city-03.png": {
+  "hue": 345.1,
+  "colourful": 0.539,
+  "accent": "#e62e5b"
+ },
+ "predarch-city-04.png": {
+  "hue": 305.5,
+  "colourful": 0.679,
+  "accent": "#e62ed5"
+ },
+ "predarch-city-05.png": {
+  "hue": 305.4,
+  "colourful": 0.631,
+  "accent": "#e62ed5"
+ },
+ "predarch-city-06.png": {
+  "hue": 288.6,
+  "colourful": 0.663,
+  "accent": "#c32ee6"
+ },
+ "predarch-city-07.png": {
+  "hue": 288.8,
+  "colourful": 0.575,
+  "accent": "#c32ee6"
+ },
+ "predarch-city-08.png": {
+  "hue": 316.5,
+  "colourful": 0.524,
+  "accent": "#e62eb3"
+ },
+ "predarch-crimson.png": {
+  "hue": 355.7,
+  "colourful": 0.421,
+  "accent": "#e62e3b"
+ },
+ "predarch-dunes-01.png": {
+  "hue": 0.0,
+  "colourful": 0.065,
+  "accent": "#e62e2e"
+ },
+ "predarch-dunes-02.png": {
+  "hue": 2.4,
+  "colourful": 0.062,
+  "accent": "#e6352e"
+ },
+ "predarch-dunes-03.png": {
+  "hue": 4.9,
+  "colourful": 0.101,
+  "accent": "#e63d2e"
+ },
+ "predarch-dunes-04.png": {
+  "hue": 356.0,
+  "colourful": 0.06,
+  "accent": "#e62e3a"
+ },
+ "predarch-dunes-05.png": {
+  "hue": 355.5,
+  "colourful": 0.037,
+  "accent": "#e62e3c"
+ },
+ "predarch-dunes-06.png": {
+  "hue": 4.7,
+  "colourful": 0.08,
+  "accent": "#e63c2e"
+ },
+ "predarch-dunes-07.png": {
+  "hue": 3.3,
+  "colourful": 0.045,
+  "accent": "#e6382e"
+ },
+ "predarch-dunes-08.png": {
+  "hue": 0.9,
+  "colourful": 0.036,
+  "accent": "#e6312e"
+ },
+ "predarch-forest.png": {
+  "hue": 147.3,
+  "colourful": 0.627,
+  "accent": "#2ee682"
+ },
+ "predarch-indigo.png": {
+  "hue": 221.6,
+  "colourful": 0.487,
+  "accent": "#2e66e6"
+ },
+ "predarch-mono.png": {
+  "hue": 0.0,
+  "colourful": 0.0,
+  "accent": "#e62e2e"
+ },
+ "predarch-mountains-01.png": {
+  "hue": 347.0,
+  "colourful": 0.281,
+  "accent": "#e62e56"
+ },
+ "predarch-mountains-02.png": {
+  "hue": 295.2,
+  "colourful": 0.435,
+  "accent": "#d72ee6"
+ },
+ "predarch-mountains-03.png": {
+  "hue": 332.2,
+  "colourful": 0.258,
+  "accent": "#e62e83"
+ },
+ "predarch-mountains-04.png": {
+  "hue": 343.9,
+  "colourful": 0.229,
+  "accent": "#e62e5f"
+ },
+ "predarch-mountains-05.png": {
+  "hue": 247.0,
+  "colourful": 0.403,
+  "accent": "#432ee6"
+ },
+ "predarch-mountains-06.png": {
+  "hue": 238.5,
+  "colourful": 0.621,
+  "accent": "#2e33e6"
+ },
+ "predarch-mountains-07.png": {
+  "hue": 236.7,
+  "colourful": 0.526,
+  "accent": "#2e38e6"
+ },
+ "predarch-mountains-08.png": {
+  "hue": 221.1,
+  "colourful": 0.669,
+  "accent": "#2e68e6"
+ },
+ "predarch-ocean.png": {
+  "hue": 222.3,
+  "colourful": 0.816,
+  "accent": "#2e64e6"
+ },
+ "predarch-rose.png": {
+  "hue": 349.9,
+  "colourful": 0.762,
+  "accent": "#e62e4d"
+ },
+ "predarch-silk-01.png": {
+  "hue": 358.6,
+  "colourful": 0.215,
+  "accent": "#e62e32"
+ },
+ "predarch-silk-02.png": {
+  "hue": 359.3,
+  "colourful": 0.163,
+  "accent": "#e62e30"
+ },
+ "predarch-silk-03.png": {
+  "hue": 357.5,
+  "colourful": 0.225,
+  "accent": "#e62e36"
+ },
+ "predarch-silk-04.png": {
+  "hue": 356.8,
+  "colourful": 0.143,
+  "accent": "#e62e38"
+ },
+ "predarch-silk-05.png": {
+  "hue": 8.5,
+  "colourful": 0.203,
+  "accent": "#e6482e"
+ },
+ "predarch-silk-06.png": {
+  "hue": 4.8,
+  "colourful": 0.461,
+  "accent": "#e63d2e"
+ },
+ "predarch-silk-07.png": {
+  "hue": 0.1,
+  "colourful": 0.394,
+  "accent": "#e62e2e"
+ },
+ "predarch-silk-08.png": {
+  "hue": 358.5,
+  "colourful": 0.418,
+  "accent": "#e62e33"
+ },
+ "predarch-violet.png": {
+  "hue": 273.1,
+  "colourful": 0.705,
+  "accent": "#932ee6"
+ }
+}

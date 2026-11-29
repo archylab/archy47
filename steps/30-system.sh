@@ -98,6 +98,8 @@ install_system() {
   for f in "$PREDARCH_ROOT"/branding/wallpapers/*.png; do
     install_root_file "branding/wallpapers/${f##*/}" "/usr/share/backgrounds/predarch/${f##*/}"
   done
+  # Each wallpaper's accent colour, so predarch-theme can match wallpapers to themes.
+  install_root_file branding/wallpapers/index.json /usr/share/backgrounds/predarch/index.json
   # Predarch's pixel-art app icons (branding/icons/make-icons.py), used by tidy-launcher.
   for f in "$PREDARCH_ROOT"/system/usr/share/icons/hicolor/scalable/apps/predarch-*.svg; do
     install_root_file "system/usr/share/icons/hicolor/scalable/apps/${f##*/}" \

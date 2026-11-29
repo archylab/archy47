@@ -12,9 +12,14 @@ this picks the source and the light/dark mode.
   predarch-theme '#3b82f6'       any colour
   predarch-theme wallpaper       colours from the wallpaper
   predarch-theme dark|light|toggle
+
+Picking a colour also picks a Predarch wallpaper whose accent matches it (a random one
+when several match), unless you've set a wallpaper of your own, which is left alone.
 """
+import colorsys
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -36,6 +41,7 @@ WALLPAPER = "wallpaper"
 CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
 SETTINGS = os.path.join(CONFIG, "dms", "settings.json")
 HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
+WALLS = "/usr/share/backgrounds/predarch"
 
 
 def load():
@@ -83,6 +89,47 @@ def apply_source(seed):
     quiet("dms", "ipc", "call", "theme", "getMode")
 
 
+def matching_wallpapers(seed):
+    """Predarch wallpapers whose accent suits the colour seed (index.json, built by
+    branding/wallpapers/make-index.py)."""
+    try:
+        with open(os.path.join(WALLS, "index.json")) as f:
+            index = json.load(f)
+    except (OSError, ValueError):
+        return []
+    index = {k: v for k, v in index.items() if os.path.exists(os.path.join(WALLS, k))}
+    if not index:
+        return []
+    r, g, b = (int(seed[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, s, _ = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.25:   # grey themes: the least colourful wallpapers
+        grey = [k for k, v in index.items() if v["colourful"] < 0.03]
+        return grey or [min(index, key=lambda k: index[k]["colourful"])]
+    hue = h * 360
+    dist = {k: min(abs(v["hue"] - hue), 360 - abs(v["hue"] - hue))
+            for k, v in index.items() if v["colourful"] >= 0.03}   # grey ones have no real hue
+    if not dist:
+        return []
+    best = min(dist.values())
+    return [k for k, d in dist.items() if d <= best + 20]
+
+
+def assign_wallpaper(seed):
+    """Switch to a wallpaper matching the theme. Returns its name, or None if the
+    current wallpaper already matches or is the user's own (not a Predarch one)."""
+    r = subprocess.run(["dms", "ipc", "call", "wallpaper", "get"], capture_output=True, text=True) \
+        if shutil.which("dms") else None
+    cur = r.stdout.strip() if r and r.returncode == 0 else ""
+    if cur and not cur.startswith(WALLS + "/"):
+        return None
+    choices = matching_wallpapers(seed)
+    if not choices or os.path.basename(cur) in choices:
+        return None
+    pick = random.choice(choices)
+    quiet("dms", "ipc", "call", "wallpaper", "set", os.path.join(WALLS, pick))
+    return pick
+
+
 def apply_mode(mode):
     if mode == "toggle":
         r = subprocess.run(["dms", "ipc", "call", "theme", "getMode"], capture_output=True, text=True)
@@ -111,12 +158,14 @@ def set_theme(arg):
         return "Colours from your wallpaper"
     if key in PRESETS:
         hexv, label = PRESETS[key]
+    elif HEX.match(arg):
+        hexv = label = "#" + HEX.match(arg).group(1).lower()
+    else:
+        hexv = None
+    if hexv:
+        wall = assign_wallpaper(hexv)
         apply_source(hexv)
-        return label
-    m = HEX.match(arg)
-    if m:
-        apply_source("#" + m.group(1).lower())
-        return "#" + m.group(1).lower()
+        return label + (f" · wallpaper {wall.rsplit('.', 1)[0].removeprefix('predarch-')}" if wall else "")
     raise SystemExit(f"predarch-theme: unknown theme {arg!r} (try: predarch-theme list)")
 
 
