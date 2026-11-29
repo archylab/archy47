@@ -36,14 +36,47 @@ On the Triton 500 SE, Predarch sets up:
 
 ## What you get
 
+A small, complete desktop. Nothing you didn't ask for: DankMaterialShell already
+handles Wi-Fi, Bluetooth, audio and notifications, so there are no extra applets.
+
+| In the launcher | What it is |
+| --- | --- |
+| **File Manager** | Thunar, with thumbnails |
+| **Firefox** | Browser |
+| **Email** | Geary |
+| **Ghostty** | Terminal |
+| **Screenshot: Capture Area** / **Screenshot: Fullscreen** | Copied to the clipboard and saved to Pictures/Screenshots (also Print / Shift+Print) |
+| **Theme** | Recolour everything (below) |
+| **Antigravity** | Google's agent-first coding app |
+
+On the command line: **Claude Code** (`claude`), **Codex** (`codex`), **Grok** (`grok`),
+**Antigravity CLI** (`agy`), **GitHub CLI** (`gh`), and git set up with your name and email.
+
 - **Hyprland** with a Lua config split into modules (`~/.config/hypr/user/*.lua`):
   keybinds, look, input, rules. `~/.config/hypr/check.sh` validates changes.
-- **DankMaterialShell**: bar, launcher, notifications, lock screen, and colours
-  generated from your wallpaper.
+- **DankMaterialShell**: bar, launcher, notifications, lock screen.
 - **archpilot** (Super+A): chat with Claude Code, Codex or Grok to change your setup.
   Sandboxed (no root, personal folders read-only), and every turn can be undone.
-- greetd login, PipeWire audio, zram swap, NetworkManager, Bluetooth, power profiles,
-  and optionally Steam, gamemode and MangoHud.
+- **A clean boot**: no boot menu delay (hold Space to see it), no scrolling text,
+  a splash with your laptop's logo, then the Predarch login.
+- PipeWire audio, zram swap, NetworkManager, Bluetooth, power profiles.
+  Steam, gamemode and MangoHud with `--gaming`.
+
+## Theming
+
+One choice recolours the whole desktop: the bar and launcher, window borders,
+GTK and Qt apps (File Manager, Email), the terminal, Firefox and code editors.
+Open **Theme** from the launcher, or:
+
+```sh
+predarch-theme              # menu
+predarch-theme ocean        # presets: predator, ember, amber, forest, ocean, indigo, violet, rose, mono
+predarch-theme '#3b82f6'    # any colour
+predarch-theme wallpaper    # colours from your wallpaper
+predarch-theme light        # or dark, toggle
+```
+
+The default is Predator Red, dark.
 
 Some keys: **Super+Space** launcher, **Super+Return** terminal,
 **Super+1-0** workspaces, **Super+Shift+1-0** move a window there,
@@ -64,7 +97,11 @@ cd predarch
 
 3. Reboot.
 
-Options: `--no-gaming`, `--no-archpilot`, `--profile NAME`, `--yes`. See `./install.sh --help`.
+A full install takes about 3 minutes on a fast connection: packages download 10 at a time,
+and the AI tools download in the background meanwhile. The installer asks for your git name
+and email first, then runs unattended.
+
+Options: `--gaming`, `--no-ai`, `--no-archpilot`, `--profile NAME`, `--yes`. See `./install.sh --help`.
 
 The installer is safe to run again (to update, `git pull` then `./install.sh`). Files in
 `~/.config` that it replaces are backed up to `~/.config/predarch-backup/<date>/`,
@@ -97,10 +134,10 @@ steps/                one file per install stage
 packages/             package lists (base, desktop, per GPU vendor, gaming)
 system/               files installed under / (session launcher, greeter, zram, NVIDIA)
 hardware/<profile>/   per-laptop: profile.conf, install.sh, packages.txt, files/
-config/               ~/.config files: hypr, kitty, fastfetch
+config/               ~/.config files: hypr, ghostty, fastfetch
 archpilot/            the AI setup assistant
 branding/             os-release, boot menu name, logo
-tools/                clone-to-disk.sh
+tools/                clone-to-disk.sh, test-vm.sh
 ```
 
 ## Adding a laptop
@@ -119,6 +156,13 @@ Enable the secret scan once per clone, so a key or token can't be committed by a
 ```sh
 sudo pacman -S gitleaks shellcheck
 git config core.hooksPath .githooks
+```
+
+Test a change on a fresh Arch system in a throwaway VM (needs `qemu-desktop edk2-ovmf`):
+
+```sh
+tools/test-vm.sh install    # fresh Arch VM, runs ./install.sh in it
+tools/test-vm.sh gui        # boot it with a window (login: predarch / predarch)
 ```
 
 CI runs shellcheck, gitleaks over the whole history, and an installer dry run in an

@@ -19,6 +19,9 @@ collect_packages() {
   ((${#INTEL_GPUS[@]}))  && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-intel)
   ((${#AMD_GPUS[@]}))    && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-amd)
   ((${#NVIDIA_GPUS[@]})) && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-nvidia)
+  ((${#OTHER_GPUS[@]}))  && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-generic)
+  [[ $WITH_AI = 1 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps)
+  [[ $WITH_AI = 0 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps | grep -vx openai-codex)
   [[ $WITH_GAMING = 1 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gaming)
 
   case $(grep -m1 '^vendor_id' /proc/cpuinfo | awk '{print $3}') in
@@ -32,8 +35,20 @@ collect_packages() {
   mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk '!seen[$0]++')
 }
 
+# Download several packages at once (Arch's default is 5).
+tune_pacman() {
+  if grep -qE '^ParallelDownloads *= *([1-9][0-9]+)' /etc/pacman.conf; then return 0; fi
+  if grep -qE '^#? *ParallelDownloads' /etc/pacman.conf; then
+    as_root sed -i -E 's/^#? *ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+  else
+    as_root sed -i 's/^\[options\]/[options]\nParallelDownloads = 10/' /etc/pacman.conf
+  fi
+  info "pacman: 10 parallel downloads"
+}
+
 install_packages() {
   step "Packages"
+  tune_pacman
   collect_packages
   [[ " ${PKGS[*]} " == *" lib32-"* ]] && enable_multilib
 

@@ -1,13 +1,17 @@
 # shellcheck shell=bash
 
 finish() {
-  step "Done"
+  local took=$((SECONDS - ${START_TIME:-0}))
+  step "Done in $((took / 60))m $((took % 60))s"
   if [[ $DRY_RUN = 1 ]]; then
     info "Dry run finished. Nothing was changed. Run without --dry-run to install."
     return 0
   fi
   info "Reboot to start Predarch:  systemctl reboot"
-  info "Then: Super+Shift+/ lists every keybind, Super+A opens archpilot."
-  info "Your accounts aren't part of Predarch: set git up with"
-  info "  git config --global user.name 'Your Name'; git config --global user.email you@example.com"
+  info ""
+  info "Then:"
+  info "  Super+Space      launcher (File Manager, Email, Theme, Screenshot: ...)"
+  info "  Super+Shift+/    every keybind"
+  info "  Super+A          archpilot"
+  info "  gh auth login    connect GitHub;  claude, codex, grok, agy: sign in with your accounts"
 }

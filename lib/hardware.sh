@@ -2,10 +2,10 @@
 # shellcheck shell=bash
 
 # Display controllers by vendor, as PCI addresses (e.g. 0000:00:02.0).
-INTEL_GPUS=() NVIDIA_GPUS=() AMD_GPUS=()
+INTEL_GPUS=() NVIDIA_GPUS=() AMD_GPUS=() OTHER_GPUS=()
 
 detect_gpus() {
-  INTEL_GPUS=() NVIDIA_GPUS=() AMD_GPUS=()
+  INTEL_GPUS=() NVIDIA_GPUS=() AMD_GPUS=() OTHER_GPUS=()
   local d class vendor
   for d in /sys/bus/pci/devices/*; do
     class=$(<"$d/class") vendor=$(<"$d/vendor")
@@ -15,6 +15,7 @@ detect_gpus() {
       0x8086) INTEL_GPUS+=("${d##*/}") ;;
       0x10de) NVIDIA_GPUS+=("${d##*/}") ;;
       0x1002) AMD_GPUS+=("${d##*/}") ;;
+      *)      OTHER_GPUS+=("${d##*/}") ;;   # virtio, VMware, ...
     esac
   done
 }
@@ -24,6 +25,7 @@ gpu_summary() {
   ((${#INTEL_GPUS[@]}))  && parts+=("Intel")
   ((${#AMD_GPUS[@]}))    && parts+=("AMD")
   ((${#NVIDIA_GPUS[@]})) && parts+=("NVIDIA")
+  ((${#OTHER_GPUS[@]}))  && parts+=("other")
   ((${#parts[@]})) || parts=("none detected")
   local IFS=+; echo "${parts[*]}"
 }

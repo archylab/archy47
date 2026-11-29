@@ -1,4 +1,4 @@
-# Gaming. Skip with --no-gaming.
+# Gaming. Opt in with --gaming.
 steam
 gamemode
 lib32-gamemode

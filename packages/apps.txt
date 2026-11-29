@@ -1,0 +1,5 @@
+# Preinstalled apps from the Arch repos. Claude Code, Grok and Antigravity aren't
+# packaged by Arch, so steps/25-user-apps.sh installs them from their vendors.
+geary                  # email (GTK, so it follows the system theme)
+openai-codex           # Codex CLI
+github-cli             # gh

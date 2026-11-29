@@ -83,8 +83,9 @@ bind(M("mouse:276"),         hl.dsp.focus({ workspace = "e+1" }),        "Next w
 bind(M("mouse:275"),         hl.dsp.focus({ workspace = "e-1" }),        "Previous workspace (Super + back button)")
 
 -- Screenshots ---------------------------------------------------------------
-bind("Print",         hl.dsp.exec_cmd([[grim -g "$(slurp)" - | wl-copy]]), "Screenshot region to clipboard")
-bind("SHIFT + Print", hl.dsp.exec_cmd([[grim - | wl-copy]]),               "Screenshot screen to clipboard")
+-- Copied to the clipboard and saved to ~/Pictures/Screenshots (also in the launcher).
+bind("Print",         hl.dsp.exec_cmd("predarch-screenshot area"), "Screenshot: capture area")
+bind("SHIFT + Print", hl.dsp.exec_cmd("predarch-screenshot full"), "Screenshot: fullscreen")
 
 -- Session -------------------------------------------------------------------
 bind(M("CTRL + R"),  hl.dsp.reload_config(), "Reload Hyprland config")

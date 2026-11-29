@@ -54,7 +54,7 @@ DEFAULT_CONFIG = {
     # (own profile, Wayland app_id "archpilot"), "xdg-open", or a shell
     # command containing {url}.
     "open_with": "app",
-    "terminal": "kitty",
+    "terminal": "ghostty",
     "sandbox": True,
     "agents": {
         "claude": {
@@ -147,7 +147,7 @@ Ground rules (enforced by a sandbox, so don't try to get around them):
 Desktop facts:
 - Hyprland 0.57 with a Lua config: ~/.config/hypr/hyprland.lua loads modules from ~/.config/hypr/user/*.lua. Read ~/.config/hypr/AGENTS.md before editing anything in ~/.config/hypr, and follow it. Never edit ~/.config/hypr/dms/*.lua (DMS writes those).
 - Shell/bar/launcher/notifications: DankMaterialShell (`dms`, runs on Quickshell). Its settings live in ~/.config/dms/settings.json; `dms ipc call ...` controls it live.
-- Terminal kitty, browser firefox, file manager thunar. Machine: {hardware}.
+- Terminal ghostty, browser firefox, file manager thunar, email geary. Machine: {hardware}.
 - After editing Hyprland config run `hyprctl reload` then `hyprctl configerrors` and fix anything it reports before you finish.
 
 Way of working: make the smallest change that does what was asked, keep the existing structure and comments, then reply briefly in plain language with what you changed (file paths) and how to try it. Ask a short question first if the request is ambiguous.
@@ -886,7 +886,7 @@ def make_handler(cfg, store, runner, token):
                     return self._send(400, {"error": f"{a['bin']} is not installed"})
                 import shlex
                 cmd = shlex.join([b] + list(a.get("login", [a["bin"]])[1:]))
-                term = cfg.get("terminal", "kitty")
+                term = cfg.get("terminal", "ghostty")
                 try:
                     subprocess.Popen([term, "-e", "bash", "-lc",
                                       f"{cmd}; echo; read -rp 'Done. Press Enter to close.'"],

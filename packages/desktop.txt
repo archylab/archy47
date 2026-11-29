@@ -1,19 +1,19 @@
 # Hyprland + DankMaterialShell desktop.
 hyprland
 quickshell
-dux-shell              # DankMaterialShell: bar, launcher, notifications, lock screen
+dux-shell              # DankMaterialShell: bar, launcher, notifications, lock screen,
+                       # Wi-Fi, Bluetooth and audio controls (no separate applets needed)
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 hyprpolkitagent
 xorg-xwayland
-qt5-wayland
 qt6-wayland
 qt6-multimedia
 
 greetd
 greetd-tuigreet
 
-kitty
+ghostty
 thunar
 gvfs
 file-roller
@@ -22,21 +22,22 @@ fastfetch
 btop
 
 matugen                # wallpaper -> colour scheme
-cava
 cliphist
 wl-clipboard
 grim
 slurp
 brightnessctl
 playerctl
-pavucontrol
-network-manager-applet
-blueman
 
 noto-fonts
 noto-fonts-emoji
-noto-fonts-cjk
 inter-font
 ttf-jetbrains-mono-nerd
 ttf-nerd-fonts-symbols
 papirus-icon-theme
+tumbler                # thumbnails in Thunar
+xdg-user-dirs          # Documents, Downloads, Pictures, ...
+libnotify              # notify-send (screenshot notifications)
+plymouth               # boot splash
+adw-gtk-theme          # GTK3 apps follow the system colours
+qt6ct                  # Qt apps follow the system colours

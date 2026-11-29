@@ -3,6 +3,3 @@ mesa
 lib32-mesa
 vulkan-radeon
 lib32-vulkan-radeon
-libva-utils
-vulkan-tools
-mesa-utils

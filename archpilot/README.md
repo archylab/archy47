@@ -35,7 +35,7 @@ archpilot restore <snap>   # put all tracked files back to a snapshot
 ## First run
 
 Each assistant needs one sign-in. Click **Sign in** next to it in the sidebar;
-a kitty window opens where you log in, and you can close it afterwards.
+a terminal window opens where you log in, and you can close it afterwards.
 
 ## Configuration
 

@@ -13,6 +13,10 @@ if [ -e /dev/dri/predarch-igpu ]; then
   fi
 fi
 
+# Tools installed into your home (Claude Code, Grok, Antigravity) live here.
+PATH="$HOME/.local/bin:$HOME/.grok/bin:$PATH"
+export PATH
+
 # Virtual machines: the virtual GPU has no usable hardware cursor.
 systemd-detect-virt -q && export HYPRLAND_NO_HW_CURSOR=1
 

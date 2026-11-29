@@ -11,7 +11,6 @@ dkms                   # rebuilds out-of-tree drivers on kernel updates
 
 sudo
 nano
-vim
 git
 curl
 rsync
@@ -25,9 +24,7 @@ e2fsprogs
 dosfstools
 exfatprogs
 ntfs-3g
-gptfdisk
 efibootmgr
-arch-install-scripts
 
 networkmanager
 bluez
@@ -45,4 +42,3 @@ fwupd
 bolt                   # Thunderbolt
 lm_sensors
 zram-generator
-reflector

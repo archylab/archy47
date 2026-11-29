@@ -12,7 +12,8 @@
 #
 # Options:
 #   --profile NAME   use this hardware profile instead of auto-detecting
-#   --no-gaming      skip Steam, gamemode and MangoHud
+#   --gaming         also install Steam, gamemode and MangoHud
+#   --no-ai          skip Claude Code, Codex, Grok and Antigravity
 #   --no-archpilot   skip the archpilot AI assistant
 #   --yes            don't ask before each step
 set -Eeuo pipefail
@@ -23,7 +24,8 @@ export PREDARCH_ROOT
 source "$PREDARCH_ROOT/lib/common.sh"
 
 PROFILE=""
-WITH_GAMING=1
+WITH_GAMING=0
+WITH_AI=1
 WITH_ARCHPILOT=1
 LIST_PROFILES=0
 
@@ -34,7 +36,9 @@ while (($#)); do
     --dry-run)       DRY_RUN=1 ;;
     --profile)       PROFILE=${2:?--profile needs a name}; shift ;;
     --profile=*)     PROFILE=${1#*=} ;;
+    --gaming)        WITH_GAMING=1 ;;
     --no-gaming)     WITH_GAMING=0 ;;
+    --no-ai)         WITH_AI=0 ;;
     --no-archpilot)  WITH_ARCHPILOT=0 ;;
     --yes|-y)        ASSUME_YES=1 ;;
     --list-profiles) LIST_PROFILES=1 ;;
@@ -43,7 +47,7 @@ while (($#)); do
   esac
   shift
 done
-export DRY_RUN ASSUME_YES WITH_GAMING PROFILE
+export DRY_RUN ASSUME_YES WITH_GAMING WITH_AI PROFILE
 
 # shellcheck source=lib/hardware.sh
 source "$PREDARCH_ROOT/lib/hardware.sh"
@@ -61,12 +65,18 @@ done
 printf '%sPredarch%s %s\n' "$_c_step" "$_c_off" "$(cat "$PREDARCH_ROOT/VERSION")"
 [[ $DRY_RUN = 1 ]] && info "dry run: nothing will be changed"
 
+START_TIME=$SECONDS; export START_TIME
 preflight
 select_profile
+ask_git_identity
+[[ $WITH_AI = 1 ]] && start_user_apps     # downloads in the background while pacman runs
 install_packages
+apply_git_identity
 install_system
+install_boot
 install_hardware
 install_user_config
 [[ $WITH_ARCHPILOT = 1 ]] && install_archpilot
 install_branding
+[[ $WITH_AI = 1 ]] && wait_user_apps
 finish

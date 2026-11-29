@@ -1,0 +1,15 @@
+# Predarch Ghostty config. Colours come from the system theme (predarch-theme),
+# written by DankMaterialShell to ~/.config/ghostty/themes/dankcolors.
+theme = dankcolors
+
+font-family = JetBrainsMono Nerd Font
+font-size = 11.5
+background-opacity = 0.88
+background-blur = true
+window-padding-x = 12
+window-padding-y = 10
+window-decoration = none
+cursor-style = bar
+confirm-close-surface = false
+gtk-single-instance = true
+shell-integration-features = no-cursor,sudo,title

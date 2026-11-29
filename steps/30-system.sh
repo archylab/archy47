@@ -67,6 +67,18 @@ install_system() {
   install_root_file system/etc/greetd/config.toml /etc/greetd/config.toml
   install_root_file system/etc/systemd/zram-generator.conf /etc/systemd/zram-generator.conf
 
+  # Desktop helpers and launcher entries.
+  local f
+  for f in predarch-screenshot predarch-theme; do
+    install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
+  done
+  for f in "$PREDARCH_ROOT"/system/usr/local/share/applications/*.desktop; do
+    install_root_file "system/usr/local/share/applications/${f##*/}" "/usr/local/share/applications/${f##*/}"
+  done
+  install_root_file system/usr/local/lib/predarch/tidy-launcher /usr/local/lib/predarch/tidy-launcher 755
+  install_root_file system/etc/pacman.d/hooks/predarch-launcher.hook /etc/pacman.d/hooks/predarch-launcher.hook
+  as_root /usr/local/lib/predarch/tidy-launcher
+
   if ((${#NVIDIA_GPUS[@]})); then
     install_root_file system/etc/modprobe.d/predarch-nvidia.conf /etc/modprobe.d/predarch-nvidia.conf
     install_root_file system/etc/systemd/system/nvidia-powerd.service.d/predarch-no-vm.conf \

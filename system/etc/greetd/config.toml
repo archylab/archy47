@@ -1,7 +1,7 @@
-# Predarch: text greeter that starts Hyprland through hypr-session.
+# Predarch login screen.
 [terminal]
 vt = 1
 
 [default_session]
-command = "tuigreet --time --remember --remember-session --asterisks --cmd /usr/local/bin/hypr-session"
+command = "tuigreet --time --remember --remember-session --asterisks --greeting 'Welcome to Predarch' --window-padding 2 --container-padding 2 --theme 'border=red;title=red;greet=white;prompt=red;input=white;time=darkgray;action=darkgray;button=red' --cmd /usr/local/bin/hypr-session"
 user = "greeter"
