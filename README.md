@@ -24,9 +24,10 @@ curl -fsSL https://raw.githubusercontent.com/krnblds/archy47/main/get.sh | sh
 
 ## The look
 
-Frosted glass panels with a hairline edge and a soft shadow, a floating bar, Inter type
-with light, tabular numerals, one 18 px corner radius everywhere, 1 px window borders, and
-motion that glides rather than bounces. Everything follows one accent colour.
+Black and signal red, like a dossier: solid near-black panels edged with one thin red
+line, sharp 2 px corners on panels and windows alike, Inter type with JetBrains Mono for
+the figures, a flat bar along the top edge, and quick motion with no shadows. Everything
+follows one accent colour, so `archy47-theme ocean` turns every red line blue.
 
 <p align="center"><img src="docs/screenshots/windows.png" alt="Three glass Ghostty terminals tiled by Hyprland: code, fastfetch and btop" width="860"></p>
 
@@ -41,8 +42,9 @@ motion that glides rather than bounces. Everything follows one accent colour.
   </tr>
 </table>
 
-Prefer the earlier pixel-font look, or the stock shell? `archy47-style pixel` or
-`archy47-style default`; `archy47-style elegant` brings this one back.
+Prefer frosted glass with soft corners, pixel fonts, or the stock shell?
+`archy47-style elegant`, `archy47-style pixel` or `archy47-style default`;
+`archy47-style agent` brings this one back.
 
 ## Agentic
 

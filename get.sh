@@ -14,6 +14,11 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 if [ -d "$DIR/.git" ]; then
   git -C "$DIR" pull -q --ff-only
+elif [ -d "$DIR" ]; then
+  # A copy without git history (installed from the USB image): swap it for a clone.
+  rm -rf "$DIR.new"
+  git clone -q --depth 1 "$REPO" "$DIR.new"
+  rm -rf "$DIR" && mv "$DIR.new" "$DIR"
 else
   git clone -q --depth 1 "$REPO" "$DIR"
 fi

@@ -30,8 +30,8 @@ One command recolours everything (shell, borders, GTK and Qt apps, terminal, edi
 Use it rather than editing colours in individual apps.
 
 ## Look
-`archy47-style <elegant|pixel|default>` sets the shell's whole look in one go: fonts, corner
-radius, glass and shadows, the bar, window borders and gaps. `elegant` is Archy47's default.
+`archy47-style <agent|elegant|pixel|default>` sets the shell's whole look in one go: fonts, corner
+radius, glass and shadows, the bar, window borders and gaps. `agent` is Archy47's default.
 For a single tweak, change that one setting with `dms ipc call settings set <key> <value>`.
 Desktop widgets live in the Archy47 Shell source (`shell/overlay/` in the repo).
 

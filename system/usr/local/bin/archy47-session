@@ -15,9 +15,9 @@ done
 # fall back to hyprpolkitagent so pkexec still works.
 [ "$shell_up" = 1 ] || systemctl --user start hyprpolkitagent.service 2>/dev/null
 
-# First login: the Archy47 look (Inter type, frosted glass, floating bar, Agents panel).
+# First login: the Archy47 look (black and signal red, 2px corners, Agents panel).
 if [ "$shell_up" = 1 ] && [ ! -e "$state/style-set" ]; then
-  archy47-style elegant >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
+  archy47-style agent >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
 fi
 
 # First login: an Archy47 wallpaper.

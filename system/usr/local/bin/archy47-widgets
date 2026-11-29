@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""archy47-widgets: Archy47's desktop widgets.
+
+    archy47-widgets defaults          on a desktop with no widgets yet, add Archy47's set:
+                                      clock, weather, calendar and agent limits, in a column
+                                      on the right. Run before the shell first starts (the
+                                      installer does), since the shell reads widget
+                                      positions only when it starts.
+    archy47-widgets rename FROM TO    rename saved widgets from one distro's names to the
+                                      other's (predarchClock -> archy47Clock), so they keep
+                                      showing after a switch. Safe to run while the shell runs.
+"""
+import json
+import os
+import random
+import string
+import sys
+import time
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+SETTINGS = CONFIG / "dms/settings.json"
+SESSION = STATE / "dms/session.json"
+LISTS = ("desktopWidgetInstances", "lockScreenWidgetInstances", "greeterWidgetInstances")
+OURS = ("AgentUsage", "Clock", "Weather", "Media", "Calendar", "Battery", "System", "Note", "Timer")
+
+# Archy47's set: a column down the right edge. x and y are fractions of the screen
+# (measured from the right edge, since anchorX is "end"), width and height pixels.
+DEFAULTS = [
+    ("Clock", "Clock", {"showSeconds": True}, 0.022, 0.065, 340, 150),
+    ("Weather", "Weather", {}, 0.022, 0.215, 340, 124),
+    ("Calendar", "Calendar", {}, 0.022, 0.355, 340, 262),
+    ("AgentUsage", "Agent Usage", {}, 0.022, 0.62, 340, 228),
+]
+
+
+def load(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def new_id():
+    tail = "".join(random.choices(string.ascii_lowercase + string.digits, k=9))
+    return f"dw_{int(time.time() * 1000)}_{tail}"
+
+
+def defaults():
+    settings = load(SETTINGS)
+    if settings.get("desktopWidgetInstances"):
+        return "already has desktop widgets, left as they are"
+    session = load(SESSION)
+    positions = session.setdefault("desktopWidgetInstancePositions", {})
+    instances = []
+    for kind, name, config, x, y, w, h in DEFAULTS:
+        wid = new_id()
+        time.sleep(0.002)   # distinct ids
+        instances.append({
+            "id": wid, "widgetType": f"archy47{kind}", "name": name, "enabled": True,
+            "config": {"transparency": 0.8, "displayPreferences": ["all"],
+                       "syncPositionAcrossScreens": True, **config},
+        })
+        positions[wid] = {"_synced": {"x": x, "y": y, "width": w, "height": h, "anchorX": "end"}}
+    settings["desktopWidgetInstances"] = instances
+    save(SESSION, session)   # positions first: the shell reads them only when it starts
+    save(SETTINGS, settings)
+    return f"added {len(instances)} widgets"
+
+
+def rename(src, dst):
+    settings = load(SETTINGS)
+    n = 0
+    for key in LISTS:
+        for inst in settings.get(key) or []:
+            t = inst.get("widgetType", "")
+            if t.startswith(src) and t[len(src):] in OURS:
+                inst["widgetType"] = dst + t[len(src):]
+                n += 1
+    if n:
+        save(SETTINGS, settings)
+    return f"renamed {n} widgets from {src} to {dst}"
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["defaults"]:
+        print("archy47-widgets:", defaults())
+    elif len(a) == 3 and a[0] == "rename" and a[1].isalnum() and a[2].isalnum():
+        print("archy47-widgets:", rename(a[1], a[2]))
+    else:
+        sys.exit(__doc__.strip())

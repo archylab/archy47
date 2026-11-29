@@ -79,7 +79,16 @@ install_system() {
   else
     local shell_tmp
     shell_tmp=$(mktemp -d)
-    if run "$ARCHY47_ROOT/shell/build.sh" "$shell_tmp/shell"; then
+    # Built ahead of time on the Archy47 USB image; used while the build inputs still match.
+    local key
+    key=$(cat "$ARCHY47_ROOT"/VERSION "$ARCHY47_ROOT"/shell/build.sh "$ARCHY47_ROOT"/shell/rebrand.py 2>/dev/null | sha256sum | cut -d' ' -f1)
+    if [[ -f $ARCHY47_ROOT/prebuilt/shell/shell.qml && $(cat "$ARCHY47_ROOT/prebuilt/shell.key" 2>/dev/null) = "$key" ]]; then
+      cp -r "$ARCHY47_ROOT/prebuilt/shell" "$shell_tmp/shell"
+      as_root rm -rf /usr/share/archy47/shell
+      as_root mkdir -p /usr/share/archy47
+      as_root cp -r "$shell_tmp/shell" /usr/share/archy47/shell
+      info "Archy47 Shell (prebuilt)"
+    elif run "$ARCHY47_ROOT/shell/build.sh" "$shell_tmp/shell"; then
       as_root rm -rf /usr/share/archy47/shell
       as_root mkdir -p /usr/share/archy47
       as_root cp -r "$shell_tmp/shell" /usr/share/archy47/shell
@@ -90,7 +99,7 @@ install_system() {
     rm -rf "$shell_tmp"
   fi
   for f in archy47-screenshot archy47-theme archy47-session archy47-shell archy47-style \
-           archy47-agent archy47-agent-usage archy47-agent-statusline; do
+           archy47-agent archy47-agent-usage archy47-agent-statusline archy47-widgets; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done
   for f in "$ARCHY47_ROOT"/system/usr/local/share/applications/*.desktop; do
@@ -114,12 +123,15 @@ install_system() {
   install_root_file system/etc/pacman.d/hooks/archy47-launcher.hook /etc/pacman.d/hooks/archy47-launcher.hook
   as_root /usr/local/lib/archy47/tidy-launcher
 
-  if ((${#NVIDIA_GPUS[@]})); then
+  if [[ $NVIDIA_DRIVER = open ]]; then
     install_root_file system/etc/modprobe.d/archy47-nvidia.conf /etc/modprobe.d/archy47-nvidia.conf
     install_root_file system/etc/systemd/system/nvidia-powerd.service.d/archy47-no-vm.conf \
       /etc/systemd/system/nvidia-powerd.service.d/archy47-no-vm.conf
     # Same settings from the older Predator installer.
     as_root rm -f /etc/modprobe.d/nvidia.conf /etc/modprobe.d/blacklist-nouveau.conf
+  else
+    # No NVIDIA driver here (or nouveau): don't keep nouveau blacklisted.
+    as_root rm -f /etc/modprobe.d/archy47-nvidia.conf
   fi
   write_gpu_rules
 
@@ -127,9 +139,9 @@ install_system() {
   as_root usermod -aG video,input,audio "$USER"
 
   enable_units NetworkManager.service bluetooth.service power-profiles-daemon.service \
-    thermald.service fstrim.timer systemd-timesyncd.service
+    fstrim.timer systemd-timesyncd.service
   [[ $BOOTLOADER = systemd-boot ]] && enable_units systemd-boot-update.service
-  ((${#NVIDIA_GPUS[@]})) && enable_units nvidia-suspend.service nvidia-hibernate.service \
+  [[ $NVIDIA_DRIVER = open ]] && enable_units nvidia-suspend.service nvidia-hibernate.service \
     nvidia-resume.service nvidia-powerd.service
   if has_extra dev; then
     enable_units docker.socket

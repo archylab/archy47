@@ -17,6 +17,7 @@ install_user_config() {
 
   init_theme
   init_shell_style
+  init_desktop_widgets
   link_agent_guides
   init_agent_statusline
   # Folders open in the File Manager (COSMIC Files).
@@ -31,6 +32,23 @@ install_user_config() {
       warn "Hyprland reports config errors; run ~/.config/hypr/check.sh to see them"
     fi
   fi
+}
+
+# Desktop widgets. Coming from Predarch: its widgets get Archy47's names, so they keep
+# showing. A fresh desktop gets Archy47's set (clock, weather, calendar, agent limits),
+# written before the shell first starts, since it reads widget positions only then.
+init_desktop_widgets() {
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would set up Archy47's desktop widgets"
+    return 0
+  fi
+  local w=/usr/local/bin/archy47-widgets
+  [[ -x $w ]] || return 0
+  "$w" rename predarch archy47 >/dev/null 2>&1 || true
+  if ! dms ipc call settings get fontFamily >/dev/null 2>&1; then
+    "$w" defaults >/dev/null 2>&1 && info "desktop widgets: clock, weather, calendar, agent limits"
+  fi
+  return 0
 }
 
 # First install only: Crimson, dark, with GTK and Qt apps following the theme.
@@ -69,11 +87,11 @@ PY
   info "theme: Crimson, dark, signature wallpaper"
 }
 
-# Archy47's look for the shell (archy47-style elegant: Inter type, frosted glass panels,
-# a floating bar, the Agents panel), applied once per style version so later changes in Shell settings
+# Archy47's look for the shell (archy47-style agent: black panels with a signal-red
+# hairline, 2px corners, a flat bar on the top edge, the Agents panel), applied once per style version so later changes in Shell settings
 # stick. The marker is a separate file because DMS drops unknown keys from settings.json.
 # A first install has no bar yet; archy47-session applies the style at first login.
-SHELL_STYLE=2   # 2: elegant replaces pixel as the default look
+SHELL_STYLE=3   # 2: elegant replaced pixel; 3: agent, Archy47's own look, replaces elegant
 init_shell_style() {
   local marker=$HOME/.config/archy47/shell-style
   [[ $(cat "$marker" 2>/dev/null) -ge $SHELL_STYLE ]] 2>/dev/null && return 0
@@ -94,10 +112,10 @@ os.makedirs(os.path.dirname(p), exist_ok=True)
 json.dump(d, open(p, "w"), indent=2)
 PY
   if [[ -f $HOME/.config/dms/settings.json ]]; then
-    /usr/local/bin/archy47-style elegant >/dev/null 2>&1 || warn "couldn't apply the shell style; run archy47-style elegant"
+    /usr/local/bin/archy47-style agent >/dev/null 2>&1 || warn "couldn't apply the shell style; run archy47-style agent"
   fi
   mkdir -p "${marker%/*}" && echo "$SHELL_STYLE" > "$marker"
-  info "shell style: elegant (frosted glass, floating bar, Agents panel)"
+  info "shell style: agent (black and signal red, 2px corners, Agents panel)"
 }
 
 # Claude Code reports its plan limits only to its status line; Archy47's status line

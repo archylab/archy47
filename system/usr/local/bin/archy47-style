@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """archy47-style: apply an Archy47 Shell look.
 
-    archy47-style elegant   the Archy47 look: Inter type, frosted glass panels with a hairline
+    archy47-style agent     the Archy47 look: black panels edged with a signal-red hairline, 2px
+                             corners, Inter type with JetBrains Mono numerals, a flat bar on the
+                             top edge, quick motion, no shadows, the Agents panel in the bar
+    archy47-style elegant   Inter type, frosted glass panels with a hairline
                              edge and soft shadows, a floating bar, 18px corners, 1px window
                              borders, calm motion, the Agents panel in the bar, no dock
     archy47-style pixel     pixel fonts, 12px rounded corners, a clean bar (no nested outlines),
@@ -156,7 +159,76 @@ ELEGANT = {
     },
 }
 
-PRESETS = {"elegant": ELEGANT, "pixel": PIXEL, "default": DEFAULT}
+AGENT = {
+    "top": {
+        # Precise: one 2px radius on panels, cards, buttons, widgets and windows.
+        "radiusMode": "fixed",
+        "fixedRadius": 2,
+        # Inter for the interface; JetBrains Mono for big numerals (clock, stats) and code,
+        # so figures read like a dossier.
+        "fontFamily": "Inter",
+        "monoFontFamily": "JetBrainsMono Nerd Font",
+        "displayFontFamily": "JetBrainsMono Nerd Font",
+        "fontScale": 1.0,
+        # Solid near-black panels, no glass, each edged with a thin line in the accent
+        # (signal red by default). Flat: no shadows or ripples.
+        "blurEnabled": False,
+        "popupTransparency": 0.97,
+        "blurBorderEnabled": True,
+        "blurBorderColor": "primary",
+        "blurBorderOpacity": 0.55,
+        "m3ElevationEnabled": False,
+        "popoutElevationEnabled": False,
+        "modalElevationEnabled": False,
+        "barElevationEnabled": False,
+        "notificationPopupShadowEnabled": False,
+        "modalDarkenBackground": True,
+        "enableRippleEffects": False,
+        "animationDuration": 140,
+        # Toggles and buttons in the full accent: red means "on".
+        "controlCenterTileColorMode": "primary",
+        "buttonColorMode": "primary",
+        # Windows: the same 2px corners, a 1px accent border, tight gaps.
+        "hyprlandLayoutRadiusOverride": 2,
+        "hyprlandLayoutBorderSize": 1,
+        "hyprlandLayoutGapsOverride": 4,
+        "hyprlandLayoutGapsOutOverride": 8,
+    },
+    "bar": {
+        # A flat black strip on the top edge with one red hairline under it.
+        "attachToScreenEdge": True,
+        "squareCorners": True,
+        "gothCornersEnabled": False,
+        "followInterfaceStyle": False,
+        "widgetFollowInterfaceStyle": False,
+        "transparency": 0.94,
+        "widgetTransparency": 0,
+        "widgetStyle": "flat",
+        "widgetOutlineEnabled": False,
+        "borderEnabled": True,
+        "borderColor": "primary",
+        "borderOpacity": 0.7,
+        "borderThickness": 1,
+        "shadowIntensity": 0,
+        "spacing": 8,
+        "innerPadding": 2,
+        "widgetPadding": 10,
+    },
+    "bar_add": ["archy47Agents"],
+    "dock": {
+        "enabled": False,
+        "smartAutoHide": True,
+        "indicatorStyle": "lines",
+        "borderEnabled": True,
+        "borderColor": "primary",
+        "borderOpacity": 0.7,
+        "borderThickness": 1,
+        "iconSize": 40,
+        "groupByApp": True,
+    },
+}
+
+PRESETS = {"agent": AGENT, "elegant": ELEGANT, "pixel": PIXEL, "default": DEFAULT}
 
 
 def running():
