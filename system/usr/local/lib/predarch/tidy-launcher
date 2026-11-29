@@ -9,18 +9,23 @@ SRC=/usr/share/applications
 DST=/usr/local/share/applications
 mkdir -p "$DST"
 
-# file|New Name
+# file|New Name[|Description[|Icon]]  (description and icon optional)
 RENAME="
-thunar.desktop|File Manager
-org.gnome.Geary.desktop|Email
-mpv.desktop|Video Player
-imv.desktop|Image Viewer
-org.gnome.Evince.desktop|Document Viewer
-org.gnome.Calculator.desktop|Calculator
+dev.duxlabs.shell.desktop|Predarch Shell|The Predarch desktop: bar, launcher, notifications and lock screen|predarch-shell
+dev.duxlabs.shell.notepad.desktop|Notepad|Quick notes and text files|predarch-notepad
+dms-open.desktop|Open With|Choose an app to open links and files|predarch-open-with
+com.system76.CosmicFiles.desktop|File Manager|Browse and organise your files|predarch-files
+com.mitchellh.ghostty.desktop|Terminal||predarch-terminal
+org.gnome.Geary.desktop|Email||predarch-email
+mpv.desktop|Video Player||predarch-video
+imv.desktop|Image Viewer||predarch-images
+org.gnome.Evince.desktop|Document Viewer||predarch-documents
+org.gnome.Calculator.desktop|Calculator||predarch-calculator
 "
 
 # Opened from other apps, or not useful on a Wayland desktop.
 HIDE="
+thunar.desktop
 thunar-bulk-rename.desktop
 thunar-settings.desktop
 xfce4-about.desktop
@@ -42,13 +47,16 @@ jshell-java-openjdk.desktop
 
 marker="X-Predarch-Override=true"
 
-echo "$RENAME" | while IFS='|' read -r f name; do
+echo "$RENAME" | while IFS='|' read -r f name comment icon; do
   [ -n "$f" ] || continue
   if [ -f "$SRC/$f" ]; then
-    # Drop translated names so every language shows the new one.
-    sed -e '/^Name\[/d' -e '/^GenericName\[/d' \
-        -e "0,/^Name=/s|^Name=.*|Name=$name|" \
-        -e "/^\[Desktop Entry\]/a $marker" "$SRC/$f" > "$DST/$f.tmp"
+    # Drop translated names so every language shows the new one. A new description or
+    # icon replaces the app's own (so no upstream branding, e.g. "for the COSMIC desktop").
+    set -- -e '/^Name\[/d' -e '/^GenericName\[/d' -e "0,/^Name=/s|^Name=.*|Name=$name|"
+    [ -n "$comment" ] && set -- "$@" -e '/^Comment/d' -e "0,/^Name=/{/^Name=/a Comment=$comment" -e "}"
+    [ -n "$icon" ] && set -- "$@" -e "0,/^Icon=/s|^Icon=.*|Icon=$icon|"
+    set -- "$@" -e '/^Categories=/s/COSMIC;//'
+    sed "$@" -e "/^\[Desktop Entry\]/a $marker" "$SRC/$f" > "$DST/$f.tmp"
     mv "$DST/$f.tmp" "$DST/$f"
   else
     rm -f "$DST/$f"

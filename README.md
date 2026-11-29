@@ -35,7 +35,7 @@ where everything lives.
 
 | In the launcher | |
 | --- | --- |
-| **File Manager** | Thunar, with thumbnails |
+| **File Manager** | Fast, modern file browser with thumbnails |
 | **Google Chrome** | Browser (the default; Firefox if Chrome can't be installed) |
 | **Email** | Geary |
 | **Ghostty** | Terminal |

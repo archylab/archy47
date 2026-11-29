@@ -57,7 +57,7 @@ sgdisk -n1:0:+$ESP_SIZE -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:predarch "$DISK"
 partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 esp=${parts[0]} root=${parts[1]}
-mkfs.fat -F32 -n PREDARCH_ESP "$esp"
+mkfs.fat -F32 -n PREDARCHEFI "$esp"
 mkfs.ext4 -F -L predarch "$root"
 new_uuid=$(blkid -s UUID -o value "$root")
 new_partuuid=$(blkid -s PARTUUID -o value "$root")

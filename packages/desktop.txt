@@ -16,7 +16,7 @@ greetd
 greetd-tuigreet
 
 ghostty
-thunar
+cosmic-files           # shown as "File Manager"
 gvfs
 file-roller
 fastfetch
@@ -34,9 +34,10 @@ noto-fonts
 noto-fonts-emoji
 inter-font
 ttf-jetbrains-mono-nerd
+ttf-terminus-nerd      # pixel UI font (predarch-style pixel)
+ttf-3270-nerd          # pixel display font: clocks, headings
 ttf-nerd-fonts-symbols
 papirus-icon-theme
-tumbler                # thumbnails in Thunar
 xdg-user-dirs          # Documents, Downloads, Pictures, ...
 libnotify              # notify-send (screenshot notifications)
 plymouth               # boot splash

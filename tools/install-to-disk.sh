@@ -59,8 +59,14 @@ spin_stop
 printf '\n     %sEverything on %s will be erased.%s Your current system is not touched.\n\n' "$C_B" "$DISK" "$C_OFF"
 lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK" | sed 's/^/     /'
 printf '\n'
-prompt ans "Type the disk name (${DISK##*/}) to continue:"
-[[ $ans = "${DISK##*/}" ]] || die "cancelled, nothing changed"
+confirmed=0
+for _ in 1 2 3; do
+  prompt ans "Type ${C_B}${DISK##*/}${C_OFF} and press Enter to erase it and install Predarch:"
+  ans=${ans//[[:space:]]/}; ans=${ans#/dev/}
+  if [[ $ans = "${DISK##*/}" ]]; then confirmed=1; break; fi
+  [[ -z $ans ]] && printf '     Nothing typed.\n' || printf '     "%s" is not %s.\n' "$ans" "${DISK##*/}"
+done
+((confirmed)) || die "not confirmed, nothing changed"
 
 step "Disk"
 for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -q "$p" 2>/dev/null || true; done
@@ -72,7 +78,7 @@ run sgdisk -n1:0:+1G -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:predarch "$DISK"
 run partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 ESP=${parts[0]} ROOT=${parts[1]}
-run mkfs.fat -F32 -n PREDARCH_ESP "$ESP"
+run mkfs.fat -F32 -n PREDARCHEFI "$ESP"
 run mkfs.ext4 -F -L predarch "$ROOT"
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
@@ -95,6 +101,9 @@ ln -sf "$(readlink /etc/localtime)" "$MNT/etc/localtime"
 echo predarch > "$MNT/etc/hostname"
 printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 predarch.localdomain predarch\n' > "$MNT/etc/hosts"
 run arch-chroot "$MNT" locale-gen
+# pacstrap's keyring setup leaves gpg-agent running inside the new system; stop it so
+# the disk can be unmounted at the end.
+arch-chroot "$MNT" gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
 ok "base system, $(date +%Z) time, $(sed -n 's/^LANG=//p' /etc/locale.conf 2>/dev/null)"
 
 step "Your account"
@@ -163,9 +172,13 @@ fi
 cat >> "$home/.bash_profile" <<'EOF'
 
 # Predarch first boot: run the installer once (added by tools/install-to-disk.sh).
+# The marker stays until the installer succeeds, so a failed run is retried next login.
 if [[ -f ~/.predarch-first-boot && $(tty) == /dev/tty1 ]]; then
-  rm -f ~/.predarch-first-boot
-  ~/Developer/predarch/install.sh
+  if ~/Developer/predarch/install.sh; then
+    rm -f ~/.predarch-first-boot
+  else
+    echo "Predarch install didn't finish. Log out and back in to retry, or run ~/Developer/predarch/install.sh"
+  fi
 fi
 EOF
 touch "$home/.predarch-first-boot"
@@ -173,7 +186,12 @@ chown "$USER_UID:$(id -g "$USER_NAME")" "$home/.bash_profile" "$home/.predarch-f
 ok "the Predarch installer starts when you log in"
 
 sync
-umount -R "$MNT"
+if ! umount -R "$MNT" 2>/dev/null; then
+  # Anything still running from inside the new system (key helpers) holds it open.
+  fuser -km "$MNT" >/dev/null 2>&1 || true
+  sleep 1
+  umount -R "$MNT"
+fi
 trap - EXIT
 printf '\n  %s%sDone.%s Restart and boot from %s (pick it in the firmware boot menu if needed).\n' "$C_ACC" "$C_B" "$C_OFF" "$DISK"
 printf '  Log in as %s with your usual password; Predarch then installs itself (about 3 minutes).\n\n' "$USER_NAME"

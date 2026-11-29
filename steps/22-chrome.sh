@@ -24,6 +24,23 @@ chrome_pkgbuild_ok() {   # chrome_pkgbuild_ok DIR
   fi
 }
 
+# Build and install without `makepkg -s/-i`: makepkg runs `sudo -k pacman ...`, which throws
+# away the installer's cached sudo login and asks for the password again behind the spinner,
+# with output going to the log. So dependencies and the finished package go through as_root
+# (cached sudo), and makepkg itself only builds.
+build_chrome() {   # build_chrome DIR
+  local dir=$1 deps pkgs
+  deps=$(cd "$dir" && makepkg --printsrcinfo | awk '$1 ~ /^(make|check)?depends(_x86_64)?$/ {print $3}') || return 1
+  if [[ -n $deps ]]; then
+    # shellcheck disable=SC2086
+    as_root pacman -S --needed --noconfirm --asdeps $deps || return 1
+  fi
+  (cd "$dir" && run makepkg --noconfirm) || return 1
+  mapfile -t pkgs < <(cd "$dir" && for p in $(makepkg --packagelist); do [[ -f $p ]] && echo "$p"; done)
+  (( ${#pkgs[@]} )) || return 1
+  as_root pacman -U --needed --noconfirm "${pkgs[@]}"
+}
+
 install_browser() {
   step "Browser"
   if has_pkg google-chrome; then
@@ -41,7 +58,7 @@ install_browser() {
   tmp=$(mktemp -d)
   if run git clone -q --depth 1 "$CHROME_AUR" "$tmp/google-chrome" \
      && chrome_pkgbuild_ok "$tmp/google-chrome" \
-     && (cd "$tmp/google-chrome" && run makepkg -si --noconfirm --needed); then
+     && build_chrome "$tmp/google-chrome"; then
     rm -rf "$tmp"
     set_default_browser
     ok "Google Chrome, set as default"

@@ -20,7 +20,26 @@ preflight() {
     while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
   fi
 
-  if ! curl -fsS --max-time 10 -o /dev/null https://archlinux.org 2>/dev/null; then
+  # Right after boot Wi-Fi may still be connecting: give it up to a minute.
+  local online=0 _
+  for _ in 1 2 3 4 5 6; do
+    if curl -fsS --max-time 10 -o /dev/null https://archlinux.org 2>/dev/null; then online=1; break; fi
+    [[ $DRY_RUN = 1 ]] && break
+    sleep 5
+  done
+  # Still offline: open the Wi-Fi picker, then check again.
+  if ((online == 0)) && [[ $DRY_RUN = 0 && -t 0 ]] && has_cmd nmtui; then
+    spin_stop
+    warn "No internet yet. Pick your Wi-Fi network (Activate a connection), then Quit."
+    sleep 2
+    nmtui connect </dev/tty >/dev/tty || true
+    for _ in 1 2 3 4 5 6; do
+      if curl -fsS --max-time 10 -o /dev/null https://archlinux.org 2>/dev/null; then online=1; break; fi
+      sleep 5
+    done
+    ! verbose && spin_start "$(title_fmt "$STEP_TITLE")"
+  fi
+  if ((online == 0)); then
     if [[ $DRY_RUN = 1 ]]; then warn "no internet (fine for a dry run)"; else die "no internet connection"; fi
   fi
 

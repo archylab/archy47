@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start Predarch Shell (the rebranded DMS UI in /usr/share/predarch/shell, built by
+# shell/build.sh). It only runs while it matches the installed dms version; after a dms
+# update it falls back to dms's own UI until Predarch Shell is rebuilt for that version.
+ui=/usr/share/predarch/shell
+have=$(dms version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+if [ -f "$ui/shell.qml" ] && [ -n "$have" ] && [ "$have" = "$(cat "$ui/VERSION" 2>/dev/null)" ]; then
+  exec dms "$@" -c "$ui"
+fi
+echo "predarch-shell: UI built for $(cat "$ui/VERSION" 2>/dev/null || echo none), dms is ${have:-unknown}; using dms's own UI" >&2
+exec dms "$@"

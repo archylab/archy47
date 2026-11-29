@@ -52,6 +52,14 @@ spin_stop() {
 }
 _cleanup() { spin_stop; [[ -n $SPIN_FILE ]] && rm -f "$SPIN_FILE"; return 0; }
 trap _cleanup EXIT
+# Any command that fails (under set -e) ends with a clear message and the log,
+# never silently. Set -E in the caller so functions inherit it.
+_on_error() {
+  local status=$? cmd=$BASH_COMMAND
+  trap - ERR
+  die "this step failed (exit $status): ${cmd:0:160}"
+}
+trap _on_error ERR
 
 title_fmt() { printf '%s%-24s%s' "$C_B" "$1" "$C_OFF"; }
 

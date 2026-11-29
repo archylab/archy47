@@ -2,6 +2,6 @@
 return {
   mod         = "SUPER",
   terminal    = "ghostty",
-  fileManager = "thunar",
+  fileManager = "cosmic-files",
   browser     = "google-chrome-stable",
 }

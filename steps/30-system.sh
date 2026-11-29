@@ -72,7 +72,24 @@ install_system() {
 
   # Desktop helpers and launcher entries.
   local f
-  for f in predarch-screenshot predarch-theme predarch-session; do
+  # Predarch Shell: DMS's UI, rebranded (shell/build.sh). If the build fails (offline,
+  # upstream moved), predarch-shell falls back to DMS's built-in UI, so the desktop still works.
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would build Predarch Shell into /usr/share/predarch/shell"
+  else
+    local shell_tmp
+    shell_tmp=$(mktemp -d)
+    if run "$PREDARCH_ROOT/shell/build.sh" "$shell_tmp/shell"; then
+      as_root rm -rf /usr/share/predarch/shell
+      as_root mkdir -p /usr/share/predarch
+      as_root cp -r "$shell_tmp/shell" /usr/share/predarch/shell
+      info "Predarch Shell built"
+    else
+      warn "couldn't build Predarch Shell (see the log); the shell will use DMS's own UI"
+    fi
+    rm -rf "$shell_tmp"
+  fi
+  for f in predarch-screenshot predarch-theme predarch-session predarch-shell predarch-style; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done
   for f in "$PREDARCH_ROOT"/system/usr/local/share/applications/*.desktop; do
@@ -81,6 +98,14 @@ install_system() {
   for f in "$PREDARCH_ROOT"/branding/wallpapers/*.png; do
     install_root_file "branding/wallpapers/${f##*/}" "/usr/share/backgrounds/predarch/${f##*/}"
   done
+  # Predarch's pixel-art app icons (branding/icons/make-icons.py), used by tidy-launcher.
+  for f in "$PREDARCH_ROOT"/system/usr/share/icons/hicolor/scalable/apps/predarch-*.svg; do
+    install_root_file "system/usr/share/icons/hicolor/scalable/apps/${f##*/}" \
+      "/usr/share/icons/hicolor/scalable/apps/${f##*/}"
+  done
+  has_cmd gtk-update-icon-cache && as_root gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor
+  # The shell's service shows as "Predarch Shell".
+  install_root_file system/etc/systemd/user/dms.service.d/predarch.conf /etc/systemd/user/dms.service.d/predarch.conf
   install_root_file system/usr/share/predarch/AGENTS.md /usr/share/predarch/AGENTS.md
   install_root_file system/usr/local/lib/predarch/tidy-launcher /usr/local/lib/predarch/tidy-launcher 755
   install_root_file system/etc/pacman.d/hooks/predarch-launcher.hook /etc/pacman.d/hooks/predarch-launcher.hook

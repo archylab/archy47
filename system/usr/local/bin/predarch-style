@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""predarch-style: apply a Predarch Shell look.
+
+    predarch-style pixel     square corners, pixel fonts, 1px accent outlines, snappy motion, no dock
+    predarch-style default   back to the stock shell look
+
+Outlines use the theme's accent colour, so this works with any `predarch-theme` colour.
+With the shell running, settings apply live (dms ipc); otherwise they're written to
+~/.config/dms/settings.json for the next start. Window corners and borders follow too.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dms/settings.json"
+
+PIXEL = {
+    "top": {
+        # Square everything: popups, cards, buttons, windows.
+        "radiusMode": "fixed",
+        "fixedRadius": 0,
+        # Pixel fonts (ttf-terminus-nerd, ttf-3270-nerd).
+        "fontFamily": "Terminess Nerd Font Propo",
+        "monoFontFamily": "Terminess Nerd Font Mono",
+        "displayFontFamily": "3270 Nerd Font",
+        "fontScale": 1.1,
+        # Crisp 1px accent outline on every panel instead of soft shadows.
+        "blurBorderEnabled": True,
+        "blurBorderColor": "primary",
+        "blurBorderOpacity": 100,
+        "m3ElevationEnabled": False,
+        "popoutElevationEnabled": False,
+        "notificationPopupShadowEnabled": False,
+        "enableRippleEffects": False,
+        "animationDuration": 120,
+        # Windows: square, 2px border (accent colour when focused).
+        "hyprlandLayoutRadiusOverride": 0,
+        "hyprlandLayoutBorderSize": 2,
+    },
+    "bar": {
+        "squareCorners": True,
+        "gothCornersEnabled": False,
+        "widgetStyle": "segments",
+        "widgetOutlineEnabled": True,
+        "widgetOutlineColor": "primary",
+        "widgetOutlineOpacity": 1,
+        "widgetOutlineThickness": 1,
+        "borderEnabled": True,
+        "borderColor": "primary",
+        "borderOpacity": 1,
+        "borderThickness": 1,
+        "shadowIntensity": 0,
+        "spacing": 6,
+        "widgetPadding": 10,
+    },
+    "dock": {
+        "enabled": False,             # no dock in Predarch; the style still applies if turned on
+        "smartAutoHide": True,        # hides when a window would overlap it
+        "indicatorStyle": "lines",
+        "borderEnabled": True,
+        "borderColor": "primary",
+        "borderOpacity": 1,
+        "borderThickness": 1,
+        "iconSize": 40,
+        "groupByApp": True,           # one icon per app, not one per window
+    },
+}
+
+DEFAULT = {
+    "top": {"radiusMode": "scale", "fixedRadius": 16, "fontFamily": "Google Sans Flex",
+            "monoFontFamily": "Fira Code", "displayFontFamily": "DM Serif Display", "fontScale": 1.0,
+            "blurBorderEnabled": False, "blurBorderColor": "outline", "blurBorderOpacity": 35,
+            "m3ElevationEnabled": True, "popoutElevationEnabled": True,
+            "notificationPopupShadowEnabled": True, "enableRippleEffects": True,
+            "animationDuration": 250, "hyprlandLayoutRadiusOverride": -1, "hyprlandLayoutBorderSize": -1},
+    "bar": {"squareCorners": True, "widgetStyle": "pills", "widgetOutlineEnabled": False,
+            "borderEnabled": False, "spacing": 4, "widgetPadding": 8},
+    "dock": {"enabled": False, "indicatorStyle": "circle", "borderEnabled": False,
+             "iconSize": 42, "groupByApp": False},
+}
+
+PRESETS = {"pixel": PIXEL, "default": DEFAULT}
+
+
+def running():
+    r = subprocess.run(["dms", "ipc", "call", "settings", "get", "fontFamily"],
+                       capture_output=True, text=True, timeout=10)
+    return r.returncode == 0 and r.stdout.strip() not in ("", "undefined")
+
+
+def ipc_set(key, value):
+    v = value if isinstance(value, str) else json.dumps(value)
+    r = subprocess.run(["dms", "ipc", "call", "settings", "set", key, v], capture_output=True, text=True, timeout=10)
+    if "SUCCESS" not in r.stdout:
+        sys.exit(f"predarch-style: couldn't set {key}: {r.stdout.strip() or r.stderr.strip()}")
+
+
+def merged(configs, patch):
+    return [{**c, **patch} for c in configs]
+
+
+def apply(preset):
+    live = running()
+    if live:
+        # Plain values go through IPC (validated by the shell). Lists (bar and dock
+        # configs) can't, so those are written to the file, which the shell watches.
+        for k, v in preset["top"].items():
+            ipc_set(k, v)
+        time.sleep(1)   # let the shell save before the file is edited
+    data = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+    if not live:
+        data.update({k: (v / 100 if k == "blurBorderOpacity" else v) for k, v in preset["top"].items()})
+    if "barConfigs" in data:
+        data["barConfigs"] = merged(data["barConfigs"], preset["bar"])
+    else:
+        print("predarch-style: no bar config yet; bar style applies after the shell's first start "
+              "(run predarch-style again then)", file=sys.stderr)
+    if "dockConfigs" in data:
+        data["dockConfigs"] = merged(data["dockConfigs"], preset["dock"])
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(SETTINGS)
+    return "applied live" if live else f"written to {SETTINGS}"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in PRESETS:
+        sys.exit(__doc__.strip())
+    print(f"predarch-style {sys.argv[1]}: {apply(PRESETS[sys.argv[1]])}")

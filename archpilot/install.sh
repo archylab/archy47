@@ -11,6 +11,7 @@ DEST_HOME="${1:-$HOME}"
 app="$DEST_HOME/.local/share/archpilot"
 mkdir -p "$app" "$DEST_HOME/.local/bin" "$DEST_HOME/.local/share/applications"
 install -m 644 "$SRC/archpilot.py" "$SRC/ui.html" "$SRC/README.md" "$app/"
+install -Dm 644 "$SRC/archpilot.svg" "$DEST_HOME/.local/share/icons/hicolor/scalable/apps/archpilot.svg"
 
 cat > "$DEST_HOME/.local/bin/archpilot" <<'EOF'
 #!/bin/sh
@@ -25,7 +26,7 @@ Name=archpilot
 GenericName=AI setup assistant
 Comment=Chat with Claude Code, Codex or Grok to change your desktop setup (sandboxed, undoable)
 Exec=sh -c '"$HOME/.local/bin/archpilot"'
-Icon=preferences-system
+Icon=archpilot
 Terminal=false
 Categories=Settings;Utility;
 Keywords=ai;claude;codex;grok;settings;config;hyprland;

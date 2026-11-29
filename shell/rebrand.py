@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Turn an upstream Dux Modular Shell UI tree into Predarch Shell, in place.
+
+    python3 shell/rebrand.py <ui-dir> <predarch-version>
+
+Only text people see is changed. Internal names (QML types like DankBar, import
+paths, IPC targets, settings keys, the `dms` command, VERSION) stay as upstream, so
+the shell keeps working with the installed `dms` backend. Every patch must apply
+exactly; if upstream changed a spot, this stops with an error rather than guessing.
+"""
+import re
+import sys
+from pathlib import Path
+
+ui = Path(sys.argv[1])
+version = sys.argv[2]
+done = []
+
+
+def patch(rel, old, new, count=1):
+    p = ui / rel
+    s = p.read_text()
+    n = s.count(old)
+    if n != count:
+        sys.exit(f"rebrand: {rel}: expected {count}x {old[:60]!r}, found {n} (upstream changed?)")
+    p.write_text(s.replace(old, new))
+    done.append(rel)
+
+
+# 1. Every translated string, in every language, passes through I18n.tr / trFor.
+#    Rename the product there, once, instead of editing ~130 strings and 40 catalogs.
+BRAND = r'''
+    // Predarch: show Predarch names for the shell in every translated string.
+    readonly property var _brandMap: [
+        [/Dux Modular Shell/g, "Predarch Shell"],
+        [/DankMaterialShell/g, "Predarch Shell"],
+        [/\bDankBar\b/g, "Bar"],
+        [/\bDankDash\b/g, "Dashboard"],
+        [/\bDankIsland\b/g, "Island"],
+        [/\bDMS\b/g, "Predarch"]
+    ]
+    function _brand(s) {
+        if (typeof s !== "string" || s.indexOf("D") < 0)
+            return s;
+        for (const [re, to] of _brandMap)
+            s = s.replace(re, to);
+        return s;
+    }
+
+    function tr(term, context, isRealContext) {
+        return _brand(_trRaw(term, context));
+    }
+
+    function _trRaw(term, context) {'''
+patch("Common/I18n.qml", "\n    function tr(term, context, isRealContext) {", BRAND)
+patch("Common/I18n.qml",
+      '            if (hit)\n                return hit;\n        }\n        return tr(term, context);',
+      '            if (hit)\n                return _brand(hit);\n        }\n        return tr(term, context);')
+
+# 2. Product names that are not translated strings.
+for rel in ["Modules/Settings/SoftwareUpdatesTab.qml", "Modules/ProcessList/SystemView.qml",
+            "Modals/Greeter/GreeterWelcomePage.qml", "Modules/Settings/PluginsHubHeader.qml"]:
+    s = (ui / rel).read_text()
+    if '"Dux Modular Shell"' not in s:
+        sys.exit(f"rebrand: {rel}: product name not found (upstream changed?)")
+    (ui / rel).write_text(s.replace('"Dux Modular Shell"', '"Predarch Shell"'))
+    done.append(rel)
+patch("Modules/ProcessList/SystemView.qml", '"DMS " + ShellVersionService.shellVersion',
+      '"Predarch Shell " + ShellVersionService.shellVersion')
+patch("Modules/Settings/KeybindEditorDialog.qml", 'return "DMS";', 'return "Predarch";')
+
+# 3. About page: Predarch lockup and blurb. The donate button and GitHub link still go
+#    to the upstream project, and say so, since that's who they support.
+patch("Widgets/ReleaseHero.qml", 'brand: "dms"', 'brand: "predarch"')
+patch("Widgets/ReleaseHero.qml",
+      re.search(r'    accent: \{.*?\n    \}\n', (ui / "Widgets/ReleaseHero.qml").read_text(), re.S).group(0),
+      f'    accent: "{version}"\n')
+patch("Widgets/ReleaseHero.qml", "caption: ShellVersionService.shellCodename", 'caption: "Shell"')
+patch("Widgets/ReleaseHero.qml", 'symbol: "He"', 'symbol: "Pd"')
+patch("Widgets/ReleaseHero.qml", "atomicNumber: 2", "atomicNumber: 46")
+patch("Widgets/ReleaseHero.qml", 'atomicMass: "4.0026"', 'atomicMass: "106.42"')
+patch("Modules/Settings/AboutTab.qml",
+      'I18n.tr("Support DMS", "about page hero button, opens the Ko-fi donation page")',
+      'I18n.tr("Support the upstream developers")')
+about = (ui / "Modules/Settings/AboutTab.qml").read_text()
+m = re.search(r"text: I18n\.tr\('DMS is a modern.*?\)\.arg\(.*?\)\.arg\(.*?\)\n", about, re.S)
+if not m:
+    sys.exit("rebrand: AboutTab.qml: about blurb not found (upstream changed?)")
+patch("Modules/Settings/AboutTab.qml", m.group(0),
+      "text: 'Predarch Shell is the Predarch desktop: the bar, launcher, notifications, lock screen "
+      "and settings, in one place.<br/><br/>Based on the open-source "
+      "<a href=\"https://github.com/duxlabs-dev/dux-shell\" style=\"text-decoration:none; "
+      "color:' + Theme.primary + ';\">Dux Modular Shell</a> (MIT licence), built with Quickshell and Go.'\n")
+
+# 4. Themes: Predarch owns colours (predarch-theme), so the shell's own theme picker,
+#    online theme registry, app-theming and injected-palette pages are replaced by one
+#    Predarch page (shell/overlay/), and their code is removed.
+import shutil
+overlay = Path(__file__).resolve().parent / "overlay"
+for src in overlay.rglob("*"):
+    if src.is_file():
+        dst = ui / src.relative_to(overlay)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        done.append(str(src.relative_to(overlay)))
+for page in ["theme", "theme_apps", "palette_inject"]:
+    s = (ui / "Modals/Settings/SettingsContent.qml").read_text()
+    m = re.search(rf'"{page}": "[A-Za-z]+\.qml"', s)
+    if not m:
+        sys.exit(f"rebrand: SettingsContent.qml: page {page} not found (upstream changed?)")
+    patch("Modals/Settings/SettingsContent.qml", m.group(0), f'"{page}": "PredarchColorsTab.qml"')
+for gone in ["Modules/Settings/ThemeColorsTab.qml", "Modules/Settings/ThemeBrowser.qml",
+             "Modules/Settings/ThemeAppsTab.qml", "Modules/Settings/PaletteInjectTab.qml"]:
+    for rel in [p for p in ui.rglob("*.qml") if p.name != Path(gone).name]:
+        if Path(gone).stem in rel.read_text():
+            sys.exit(f"rebrand: {Path(gone).name} still used by {rel.relative_to(ui)} (upstream changed?)")
+    (ui / gone).unlink()
+    done.append(gone)
+# Settings sidebar: "Wallpaper & colors" becomes "Wallpaper"; app theming and palettes go.
+patch("Common/SettingsTabs.qml", '"text": I18n.tr("Wallpaper & colors")', '"text": "Wallpaper"')
+patch("Common/SettingsTabs.qml",
+      'I18n.tr("Theme, palette, dark mode", "settings sidebar hint for the wallpaper and colors page")',
+      '"Wallpaper, dark mode"')
+for page in ["theme_apps", "palette_inject"]:
+    patch("Common/SettingsTabs.qml", f'"id": "{page}",\n                    "advanced": true,',
+          f'"id": "{page}",\n                    "hidden": true,')
+# Wallpaper page: drop the "Theme & colors" link; the Dark mode link takes its space.
+wp = "Modules/Settings/WallpaperColorsTab.qml"
+patch(wp, 'settingKey: "themeNav"', 'settingKey: "themeNav"\n                            visible: false')
+patch(wp, "readonly property real navRowHeight: (thumb.height - modeGroup.height - spacing - navGroup.spacing) / 2",
+      "readonly property real navRowHeight: thumb.height - modeGroup.height - spacing")
+
+patch("Common/SettingsTabs.qml", '"text": I18n.tr("Theme & colors"),', '"text": "Colours",')
+
+# 5. No dock in Predarch: its settings page leaves the sidebar (the dock itself is
+#    switched off by predarch-style).
+patch("Common/SettingsTabs.qml", "    function isVisible(entry) {\n        if (!entry)\n            return false;",
+      "    function isVisible(entry) {\n        if (!entry)\n            return false;\n"
+      "        if (entry.predarchHidden)\n            return false;")
+patch("Common/SettingsTabs.qml", '"id": "dock",\n            "text": I18n.tr("Dock"),',
+      '"id": "dock",\n            "predarchHidden": true,\n            "text": I18n.tr("Dock"),')
+
+# 6. Notifications the shell or the dms backend send as "DMS" show as "Predarch",
+#    including ones already in the notification history.
+ns = "Services/NotificationService.qml"
+patch(ns, '            return notification.appName || "app";',
+      '            return (notification.appName === "DMS" ? "Predarch" : notification.appName) || "app";')
+patch(ns, '                    appName: item.appName || "",',
+      '                    appName: (item.appName === "DMS" ? "Predarch" : item.appName) || "",')
+for p in ui.rglob("*.qml"):
+    s = p.read_text()
+    if '"-a", "DMS"' in s:
+        p.write_text(s.replace('"-a", "DMS"', '"-a", "Predarch"'))
+        done.append(str(p.relative_to(ui)))
+
+print(f"rebrand: {len(set(done))} files patched")
