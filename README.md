@@ -2,6 +2,11 @@
 
 <h1 align="center">Archy47</h1>
 <p align="center"><b>The agentic Arch Linux.</b></p>
+<p align="center">
+  <a href="https://github.com/archylab/archy47/releases/latest"><img src="https://img.shields.io/github/v/release/archylab/archy47?label=release&color=e11d48" alt="Latest release"></a>
+  <a href="https://github.com/archylab/archy47-iso/releases/latest"><img src="https://img.shields.io/github/v/release/archylab/archy47-iso?label=USB%20image&color=e11d48" alt="Latest USB image"></a>
+  <a href="https://archy47.com"><img src="https://img.shields.io/badge/archy47.com-website-e11d48" alt="Website"></a>
+</p>
 
 <p align="center"><img src="docs/screenshots/desktop.png" alt="The Archy47 desktop: a flat black bar on the top edge, and clock, weather, calendar and agent-limit widgets over the black-and-red Archy47 wallpaper" width="860"></p>
 
@@ -127,6 +132,16 @@ CPU power limits that follow the power mode, and hybrid Intel + NVIDIA graphics 
 `prime-run`.
 
 ## Install
+
+**From a USB stick (no internet needed):** get
+[Archy47 USB Maker](https://github.com/archylab/archy47-iso/blob/main/usb-maker/README.md)
+for Windows, macOS or Linux, or download the image from the
+[USB image releases](https://github.com/archylab/archy47-iso/releases/latest). Every
+Archy47 release gets one, with every package on it. Start the computer from the stick
+(UEFI), answer five questions, and it installs at the speed of the disk. Details in the
+[image's README](https://github.com/archylab/archy47-iso#install).
+
+**On top of an existing Arch install:**
 
 1. Install Arch Linux ([guide](https://wiki.archlinux.org/title/Installation_guide), or
    `archinstall`) with a user that can use `sudo`.
