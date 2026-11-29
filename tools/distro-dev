@@ -285,7 +285,8 @@ switch_identity() {
   o=$(other_of "$n"); t=$(title_of "$n"); ot=$(title_of "$o"); r=$(repo_of "$n")
   version=$(cat "$r/VERSION" 2>/dev/null || echo dev)
   osrel=$(mktemp "${TMPDIR:-/tmp}/distro-dev-os-release.XXXXXX")
-  sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/krnblds/$n|g" \
+  owner=krnblds; [ "$n" = archy47 ] && owner=archylab   # Archy47 moved to the archylab org
+  sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/$owner/$n|g" \
     "$r/branding/os-release.in" >"$osrel"
   chmod 644 "$osrel"
   echo "Renaming the system to $t (one password prompt)..."

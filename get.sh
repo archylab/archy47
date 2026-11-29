@@ -1,9 +1,9 @@
 #!/bin/sh
 # Archy47, in one command:
-#   curl -fsSL https://raw.githubusercontent.com/krnblds/archy47/main/get.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/archylab/archy47/main/get.sh | sh
 # Fetches Archy47 into ~/.local/share/archy47 (or updates it) and starts the installer.
 set -eu
-REPO=https://github.com/krnblds/archy47.git
+REPO=https://github.com/archylab/archy47.git
 DIR=${ARCHY47_DIR:-$HOME/.local/share/archy47}
 
 [ -f /etc/arch-release ] || { echo "Archy47 installs on top of Arch Linux; this isn't Arch." >&2; exit 1; }

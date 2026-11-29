@@ -1,7 +1,7 @@
 # Archy47: guide for AI assistants
 
 This machine runs **Archy47**: Arch Linux with Hyprland and DankMaterialShell, set up by
-https://github.com/krnblds/archy47. You may change the system and its look when the user asks.
+https://github.com/archylab/archy47. You may change the system and its look when the user asks.
 
 ## Root changes
 - Run anything that needs root with `pkexec <command>`; the user approves it in a password

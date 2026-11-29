@@ -7,7 +7,7 @@
 
 ARCHY47_ROOT=${ARCHY47_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 DRY_RUN=${DRY_RUN:-0}
-ARCHY47_URL=${ARCHY47_URL:-https://github.com/krnblds/archy47}
+ARCHY47_URL=${ARCHY47_URL:-https://github.com/archylab/archy47}
 LOG_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/archy47
 LOG=${ARCHY47_LOG:-$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log}
 mkdir -p "$LOG_DIR" 2>/dev/null || true

@@ -19,7 +19,7 @@ are a nod to a certain bald, barcoded professional; the artwork is original, dra
 from code in `branding/`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/krnblds/archy47/main/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/archylab/archy47/main/get.sh | sh
 ```
 
 ## The look
@@ -130,7 +130,7 @@ CPU power limits that follow the power mode, and hybrid Intel + NVIDIA graphics 
    Or by hand:
 
 ```sh
-git clone https://github.com/krnblds/archy47.git && cd archy47
+git clone https://github.com/archylab/archy47.git && cd archy47
 ./install.sh --dry-run   # every step it would take; changes nothing
 ./install.sh
 ```
