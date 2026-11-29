@@ -4,6 +4,8 @@
 // one (a second click confirms when it has agents, which are closed). The surface's left gap (config/hypr/user/rules.lua) leaves room for it.
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import qs.Common
 import qs.Services
@@ -20,8 +22,42 @@ Variants {
         readonly property bool open: CompositorService.isHyprland
             && CompositorService.hyprlandVisibleSpecialWorkspaceOnScreen(modelData) === "special:agent"
 
-        // [{ name, agents, current }]
+        // [{ name, agents, current }] from `archy47-agent spaces` (agent counts).
         property var spaces: []
+        // The current space, read straight from the file archy47-agent writes before it
+        // moves any window, so a switch (click, swipe) lights up here at once.
+        readonly property string currentName: currentFile.text().trim()
+        // What the list shows: `spaces` with the current one taken from the file (and
+        // a brand-new space shown before the next refresh knows it).
+        readonly property var rows: {
+            const cur = win.currentName;
+            const list = win.spaces.map(s => ({ name: s.name, agents: s.agents, current: cur ? s.name === cur : s.current }));
+            if (cur && !list.some(s => s.name === cur))
+                list.push({ name: cur, agents: 0, current: true });
+            return list;
+        }
+
+        FileView {
+            id: currentFile
+            path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/archy47/agent-space"
+            watchChanges: true
+            printErrors: false
+            onFileChanged: {
+                currentFile.reload();
+                refreshSoon.restart();
+            }
+        }
+
+        // Agent counts follow windows opening, closing and moving, without polling.
+        Connections {
+            target: CompositorService.isHyprland ? Hyprland : null
+            enabled: win.open
+            function onRawEvent(event) {
+                const n = event.name;
+                if (n === "openwindow" || n === "closewindow" || n === "movewindowv2")
+                    refreshSoon.restart();
+            }
+        }
 
         function refresh() {
             Proc.runCommand("archy47AgentSpaces." + (modelData.name || "screen"), ["/usr/local/bin/archy47-agent", "spaces"], (stdout, code) => {
@@ -34,19 +70,18 @@ Variants {
         }
         function agentCmd(args) {
             Quickshell.execDetached(["/usr/local/bin/archy47-agent"].concat(args));
-            refreshSoon.restart();
         }
 
         onOpenChanged: if (open) refresh()
         Timer {
-            interval: 1500
+            interval: 5000   // fallback only; events and the file drive updates
             running: win.open
             repeat: true
             onTriggered: win.refresh()
         }
         Timer {
             id: refreshSoon
-            interval: 400
+            interval: 60
             onTriggered: win.refresh()
         }
 
@@ -104,7 +139,7 @@ Variants {
                     spacing: 2
 
                     Repeater {
-                        model: win.spaces
+                        model: win.rows
 
                         Rectangle {
                             id: row
@@ -115,6 +150,7 @@ Variants {
                             color: modelData.current ? Theme.withAlpha(Theme.primary, 0.18)
                                  : rowMouse.containsMouse ? Theme.withAlpha(Theme.surfaceText, 0.07)
                                  : "transparent"
+                            Behavior on color { ColorAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
                             MouseArea {
                                 id: rowMouse

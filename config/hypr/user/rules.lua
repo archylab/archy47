@@ -18,6 +18,15 @@ hl.workspace_rule({
   animation = "slidevert",
   -- left: room for the spaces sidebar; bottom: for the shortcut hints (shell/overlay).
   gaps_out = { top = 8, right = 24, bottom = 62, left = 208 },
+  -- No window border round the agents (DMS gives every window one, in the accent colour).
+  border_size = 0,
+})
+-- Parked spaces (never shown) lay their agents out exactly like the surface, so a space
+-- switch brings them in at the size they already are: no resize, no terminal redraw.
+hl.workspace_rule({
+  workspace = "n[s:special:agents-]",
+  gaps_out = { top = 8, right = 24, bottom = 62, left = 208 },
+  border_size = 0,
 })
 hl.window_rule({
   name = "agent-console",

@@ -66,8 +66,11 @@ agents_in() {
 }
 
 # ---- windows ---------------------------------------------------------------------
-# Agent windows as "<address> <workspace name>", one per line.
+# Agent windows as "<address> <workspace name>", one per line. A space switch reads the
+# window list once (clients_cache) instead of once per question.
+clients_cache=
 agent_windows() {
+  if [ -n "$clients_cache" ]; then printf '%s\n' "$clients_cache"; return; fi
   hyprctl clients | awk '
     /^Window /               { addr = "0x" $2; ws = "" }
     /^[[:space:]]+workspace:/ { ws = $NF; gsub(/[()]/, "", ws) }
@@ -78,9 +81,7 @@ count() { on special:agent | grep -c .; }
 # hyprctl prints it as "special workspace: <id> (special:agent)".
 shown() { hyprctl monitors | grep -q 'special workspace: .*(special:agent)'; }
 show_surface() { hyprctl dispatch 'hl.dsp.workspace.toggle_special("agent")' >/dev/null; }
-move_silent() {
-  hyprctl dispatch "hl.dsp.window.move({ workspace = \"$2\", window = \"address:$1\", follow = false })" >/dev/null
-}
+move_cmd() { printf 'hl.dsp.window.move({ workspace = "%s", window = "address:%s", follow = false })' "$2" "$1"; }
 
 # New console window; the window rule puts it on special:agent, which shows the surface.
 launch() {
@@ -95,14 +96,22 @@ switch_space() {
   [ -n "$new" ] || { echo "not a space name: $1 (letters, digits, - and _)" >&2; return 1; }
   remember_space "$cur"; remember_space "$new"
   if [ "$new" != "$cur" ]; then
+    # The sidebar watches this file, so it moves to the new space straight away.
+    printf '%s\n' "$new" > "$space_file"
+    clients_cache=$(agent_windows)
     incoming=$(on "$(parked "$new")")
     outgoing=$(on special:agent)
-    # In first, then out, so the surface never empties (an empty one closes).
-    for a in $incoming; do move_silent "$a" special:agent; done
-    for a in $outgoing; do move_silent "$a" "$(parked "$cur")"; done
-    printf '%s\n' "$new" > "$space_file"
+    # All the moves in one hyprctl call, so Hyprland applies them in the same frame:
+    # no in-between layout where old and new agents share the surface. In first, then
+    # out, so the surface never empties (an empty one closes). Parked spaces are laid out
+    # like the surface (config/hypr/user/rules.lua), so agents arrive at their size.
+    batch=
+    for a in $incoming; do batch="${batch}dispatch $(move_cmd "$a" special:agent);"; done
+    for a in $outgoing; do batch="${batch}dispatch $(move_cmd "$a" "$(parked "$cur")");"; done
     set -- $incoming
-    [ -n "$1" ] && hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/dev/null
+    [ -n "$1" ] && batch="${batch}dispatch hl.dsp.focus({ window = \"address:$1\" });"
+    [ -n "$batch" ] && hyprctl --batch "${batch%;}" >/dev/null
+    clients_cache=
   fi
   if [ "$(count)" -eq 0 ]; then launch "$(default_agent)"; return; fi
   shown || show_surface
