@@ -211,4 +211,9 @@ patch("Services/DesktopWidgetRegistry.qml",
 # (shell/overlay/Modules/Archy47AgentHints.qml).
 patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n")
 
+# Upstream's "What's New" window lists Dux Modular Shell's features under Archy47's
+# version, and opened over the desktop at first login. Archy47's notes live in its README.
+patch("Services/ChangelogService.qml", "readonly property bool changelogEnabled: true",
+      "readonly property bool changelogEnabled: false")
+
 print(f"rebrand: {len(set(done))} files patched")
