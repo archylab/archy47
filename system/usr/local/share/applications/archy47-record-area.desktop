@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Recording: Record Area
+Comment=Select part of the screen and record it; run again (or Ctrl + Print) to stop
+Exec=/usr/local/bin/archy47-record area
+Icon=media-record
+Terminal=false
+Categories=Utility;AudioVideo;
+Keywords=record;recording;video;screencast;capture;region;

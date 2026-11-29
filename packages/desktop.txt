@@ -27,6 +27,7 @@ cliphist
 wl-clipboard
 grim
 slurp
+wf-recorder            # screen recording (archy47-record)
 brightnessctl
 playerctl
 

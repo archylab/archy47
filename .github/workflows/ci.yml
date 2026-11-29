@@ -20,7 +20,7 @@ jobs:
           python3 -m py_compile system/usr/local/bin/archy47-theme archpilot/archpilot.py \
             branding/logo/generate.py
           shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
-            system/usr/local/bin/archy47-screenshot system/usr/local/bin/archy47-session \
+            system/usr/local/bin/archy47-screenshot system/usr/local/bin/archy47-record system/usr/local/bin/archy47-session \
             system/usr/local/lib/archy47/tidy-launcher get.sh \
             hardware/*/files/usr/local/sbin/* config/hypr/check.sh .githooks/pre-commit
 

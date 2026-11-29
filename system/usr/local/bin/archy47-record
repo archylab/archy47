@@ -1,0 +1,99 @@
+#!/bin/sh
+# archy47-record area|full|stop|toggle
+# Screen recording, the video twin of archy47-screenshot.
+#   area    drag out part of the screen, then record it
+#   full    record the whole focused monitor
+#   stop    stop the recording in progress
+# Running area or full while a recording is going stops it, so the same key starts
+# and stops. The video is saved to ~/Videos/Recordings (MP4) and the file is put on
+# the clipboard (paste it into a chat or a file manager).
+# Set ARCHY47_RECORD_AUDIO=1 to also record what the computer is playing.
+set -u
+mode=${1:-toggle}
+run="${XDG_RUNTIME_DIR:-/tmp}/archy47-record"
+pidfile="$run.pid"
+filefile="$run.file"
+notefile="$run.note"
+
+recording() {
+  [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null
+}
+
+note() {  # note <replace-id or ""> <args...>: prints the notification id
+  id=$1; shift
+  if [ -n "$id" ]; then
+    notify-send -a "Screen recording" -p -r "$id" "$@"
+  else
+    notify-send -a "Screen recording" -p "$@"
+  fi
+}
+
+stop() {
+  pid=$(cat "$pidfile" 2>/dev/null) || exit 0
+  file=$(cat "$filefile" 2>/dev/null)
+  nid=$(cat "$notefile" 2>/dev/null)
+  kill -INT "$pid" 2>/dev/null
+  # Let wf-recorder finish writing the file (it exits by itself once it has).
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  rm -f "$pidfile" "$filefile" "$notefile"
+  if [ -n "$file" ] && [ -s "$file" ]; then
+    printf 'file://%s\n' "$file" | wl-copy --type text/uri-list
+    (
+      action=$(note "$nid" -i video-x-generic -t 8000 -A open=Open -A folder="Show in folder" \
+        "Recording saved" "Copied to the clipboard. Saved in Videos/Recordings." | tail -n 1)
+      case $action in
+        open) xdg-open "$file" ;;
+        folder) xdg-open "${file%/*}" ;;
+      esac
+    ) >/dev/null 2>&1 &
+  else
+    note "$nid" -u critical -t 6000 "Recording failed" "Nothing was saved." >/dev/null
+  fi
+}
+
+case $mode in
+  stop) recording && stop; exit 0 ;;
+  area|full|toggle)
+    if recording; then stop; exit 0; fi
+    [ "$mode" = toggle ] && mode=area ;;
+  *)
+    echo "usage: archy47-record area|full|stop|toggle" >&2; exit 2 ;;
+esac
+
+command -v wf-recorder >/dev/null 2>&1 || {
+  notify-send -a "Screen recording" -u critical "Screen recording needs wf-recorder" \
+    "Install it with: sudo pacman -S wf-recorder"
+  exit 1
+}
+
+dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")/Recordings"
+mkdir -p "$dir"
+file="$dir/Recording_$(date +%Y-%m-%d_%H-%M-%S).mp4"
+
+set -- -f "$file" -c libx264 -x yuv420p -p preset=veryfast -p crf=20
+case $mode in
+  area)
+    geom=$(slurp -d) || exit 0            # Esc cancels quietly
+    set -- "$@" -g "$geom" ;;
+  full)
+    # From the launcher: let its window close first.
+    [ -n "${ARCHY47_SHOT_DELAY:-}" ] && sleep "$ARCHY47_SHOT_DELAY"
+    out=$(hyprctl activeworkspace -j 2>/dev/null | sed -n 's/.*"monitor": *"\([^"]*\)".*/\1/p' | head -n 1)
+    [ -n "$out" ] && set -- "$@" -o "$out" ;;
+esac
+if [ "${ARCHY47_RECORD_AUDIO:-0}" = 1 ]; then
+  sink=$(pactl get-default-sink 2>/dev/null)
+  set -- "$@" --audio="${sink:+$sink.monitor}"
+fi
+
+nohup wf-recorder "$@" >"$run.log" 2>&1 &
+echo $! >"$pidfile"
+echo "$file" >"$filefile"
+sleep 0.3
+if ! recording; then
+  rm -f "$pidfile" "$filefile"
+  notify-send -a "Screen recording" -u critical "Recording failed" "$(tail -n 3 "$run.log")"
+  exit 1
+fi
+note "" -i media-record -t 0 "Recording" "Press Ctrl + Print to stop." >"$notefile"

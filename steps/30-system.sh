@@ -100,7 +100,7 @@ install_system() {
     fi
     rm -rf "$shell_tmp"
   fi
-  for f in archy47-screenshot archy47-theme archy47-session archy47-shell archy47-style \
+  for f in archy47-screenshot archy47-record archy47-theme archy47-session archy47-shell archy47-style \
            archy47-agent archy47-agent-usage archy47-agent-statusline archy47-widgets; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done

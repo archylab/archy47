@@ -108,6 +108,10 @@ bind(M("mouse:275"),         hl.dsp.focus({ workspace = "e-1" }),        "Previo
 -- Copied to the clipboard and saved to ~/Pictures/Screenshots (also in the launcher).
 bind("Print",         hl.dsp.exec_cmd("archy47-screenshot area"), "Screenshot: capture area")
 bind("SHIFT + Print", hl.dsp.exec_cmd("archy47-screenshot full"), "Screenshot: fullscreen")
+-- Screen recording: the same keys with Ctrl. Press either again to stop; saved to
+-- ~/Videos/Recordings, and the file is copied to the clipboard.
+bind("CTRL + Print",         hl.dsp.exec_cmd("archy47-record area"), "Screen recording: record area (again to stop)")
+bind("CTRL + SHIFT + Print", hl.dsp.exec_cmd("archy47-record full"), "Screen recording: record fullscreen (again to stop)")
 
 -- Session -------------------------------------------------------------------
 bind(M("CTRL + R"),  hl.dsp.reload_config(), "Reload Hyprland config")

@@ -72,6 +72,7 @@ where everything lives.
 | **Email** | Geary |
 | **Ghostty** | Terminal |
 | **Screenshot: Capture Area**, **Screenshot: Fullscreen** | To the clipboard and Pictures/Screenshots (also Print / Shift+Print) |
+| **Screen Recording: Record Area**, **Record Fullscreen**, **Stop** | Video to Videos/Recordings, file copied to the clipboard (also Ctrl+Print / Ctrl+Shift+Print; press again to stop) |
 | **Theme** | Recolour everything |
 
 Also: GitHub CLI, git set up with your name and email, PipeWire audio, Bluetooth,
