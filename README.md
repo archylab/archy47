@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/krnblds/predarch/main/get.sh | sh
 
 ## Agentic
 
-**archpilot** (Super+A) is a chat window for changing your setup. Ask for something
+**archpilot** (Super+Shift+A) is a chat window for changing your setup. Ask for something
 ("make the gaps smaller", "install VS Code and theme it to match", "night light after
 sunset") and the assistant does it, checks it works, and shows what it changed.
 

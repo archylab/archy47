@@ -38,6 +38,12 @@ hypr="$DEST_HOME/.config/hypr"
 if [ -f "$hypr/hyprland.lua" ]; then
   local_lua="$hypr/user/local.lua"
   mkdir -p "$hypr/user"
+  # Older installs bound archpilot to Super+A; Predarch's agent surface uses that now.
+  if grep -qs 'pcall(hl.bind, "SUPER + A", .*archpilot' "$local_lua" && grep -qsE 'M\("A"\)' "$hypr/user/binds.lua"; then
+    sed -i 's/pcall(hl.bind, "SUPER + A", \(.*archpilot\)/pcall(hl.bind, "SUPER + SHIFT + A", \1/' "$local_lua"
+    key="SUPER + SHIFT + A"
+    echo "Keybind: moved archpilot to $key (Super+A opens the agent surface)"
+  fi
   if ! grep -qs "archpilot" "$local_lua"; then
     key="SUPER + A"
     if grep -rqsE 'M\("A"\)|"SUPER \+ A"' "$hypr/user/" ; then key="SUPER + SHIFT + A"; fi
@@ -64,4 +70,4 @@ for b in python3 git bwrap; do
   fi
 done
 echo "Installed archpilot to $app"
-echo "Start it with Super+A, from the app launcher, or by running: archpilot"
+echo "Start it with ${key:-its keybind}, from the app launcher, or by running: archpilot"

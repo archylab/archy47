@@ -207,7 +207,7 @@ patch("Services/DesktopWidgetRegistry.qml",
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n',
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n            lockOnly: true,\n')
 
-# Shortcut hints shown while the agent surface (Super + `) is open
+# Shortcut hints shown while the agent surface (Super + A) is open
 # (shell/overlay/Modules/PredarchAgentHints.qml).
 patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    PredarchAgentHints {}\n")
 

@@ -236,7 +236,7 @@ PluginComponent {
                     anchors.centerIn: parent
                     spacing: Theme.spacingS
                     DIcon { name: "terminal"; size: Theme.iconSizeSmall; color: Theme.primary; anchors.verticalCenter: parent.verticalCenter }
-                    StyledText { text: "Agent console  (Super + `)"; color: Theme.onSurface; font.pixelSize: Theme.fontSizeMedium; anchors.verticalCenter: parent.verticalCenter }
+                    StyledText { text: "Agent surface  (Super + A)"; color: Theme.onSurface; font.pixelSize: Theme.fontSizeMedium; anchors.verticalCenter: parent.verticalCenter }
                 }
 
                 StateLayer {

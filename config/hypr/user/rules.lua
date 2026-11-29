@@ -8,9 +8,9 @@ hl.window_rule({
   no_focus = true,
 })
 
--- Agent surface (Super + `): a full-height area for AI agents over a dimmed desktop.
+-- Agent surface (Super + A): a full-height area for AI agents over a dimmed desktop.
 -- Each agent is a tiled window on special:agent, so several sit side by side
--- (Super + Shift + ` adds one).
+-- (Super + Shift + + adds one).
 hl.workspace_rule({
   workspace = "special:agent",
   animation = "slidevert",

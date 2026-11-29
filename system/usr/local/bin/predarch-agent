@@ -1,5 +1,5 @@
 #!/bin/sh
-# Predarch agent surface: a drop-down area for AI agents (Super + `), each agent a split.
+# Predarch agent surface: a drop-down area for AI agents (Super + A), each agent a split.
 #   predarch-agent             run the default agent (used inside a console window)
 #   predarch-agent run <cmd>   run that agent (used inside a console window)
 #   predarch-agent toggle      show/hide the surface (starts the default agent if empty)

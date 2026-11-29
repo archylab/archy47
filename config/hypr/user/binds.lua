@@ -72,9 +72,10 @@ bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send 
 
 -- Agent surface: drop-down area for AI agents, one split per agent (predarch-agent;
 -- rules in user/rules.lua). Super + Q closes the focused agent, Super + G tabs them.
-bind(M("grave"),         hl.dsp.exec_cmd("predarch-agent toggle"),  "Agents: show/hide the agent surface")
-bind(M("SHIFT + grave"), hl.dsp.exec_cmd("predarch-agent pick"),    "Agents: add an agent as a split (or all of them)")
-bind(M("ALT + grave"),   hl.dsp.exec_cmd("predarch-agent shuffle"), "Agents: shuffle to the next agent")
+-- archpilot moves to Super + Shift + A (its installer picks that when Super + A is taken).
+bind(M("A"),             hl.dsp.exec_cmd("predarch-agent toggle"),  "Agents: show/hide the agent surface")
+bind(M("SHIFT + equal"), hl.dsp.exec_cmd("predarch-agent pick"),    "Agents: add an agent as a split (Super + Shift + +)")
+bind(M("ALT + A"),       hl.dsp.exec_cmd("predarch-agent shuffle"), "Agents: shuffle to the next agent (next tab when tabbed)")
 
 -- Mouse ---------------------------------------------------------------------
 -- Plain clicks and scrolling are never bound, so apps keep the mouse.

@@ -4,7 +4,7 @@ A chat window for changing your Arch + Hyprland + DankMaterialShell setup with
 **Claude Code, Codex or Grok**. You can switch between them, keep several chats,
 and come back to any chat later. No sudo needed, and nothing they do is permanent.
 
-Open it with **Super+A**, from the app launcher ("archpilot"), or by running `archpilot`.
+Open it with **Super+Shift+A** (Super+A on setups without the Predarch agent surface), from the app launcher ("archpilot"), or by running `archpilot`.
 
 ## Why it can't break your system
 

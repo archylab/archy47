@@ -12,5 +12,5 @@ install_archpilot() {
   printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/predarch/hardware
 
   run "$PREDARCH_ROOT/archpilot/install.sh"
-  ok "Super+A: change anything by chatting with Claude, Codex, Grok or Antigravity"
+  ok "Super+Shift+A: change anything by chatting with Claude, Codex, Grok or Antigravity"
 }

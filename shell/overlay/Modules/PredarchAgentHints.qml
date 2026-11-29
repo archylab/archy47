@@ -1,4 +1,4 @@
-// Predarch: shortcut hints along the bottom edge while the agent surface (Super + `,
+// Predarch: shortcut hints along the bottom edge while the agent surface (Super + A,
 // Hyprland's special:agent workspace) is open on that screen. The surface's bottom
 // gap (config/hypr/user/rules.lua) leaves room for it.
 import QtQuick
@@ -31,9 +31,9 @@ Variants {
         color: "transparent"
 
         readonly property var hints: [
-            { keys: ["Super", "`"], label: "Hide" },
-            { keys: ["Super", "Shift", "`"], label: "Add agent" },
-            { keys: ["Super", "Alt", "`"], label: "Shuffle" },
+            { keys: ["Super", "A"], label: "Hide" },
+            { keys: ["Super", "Shift", "+"], label: "Add agent" },
+            { keys: ["Super", "Alt", "A"], label: "Shuffle" },
             { keys: ["Super", "←→"], label: "Focus" },
             { keys: ["Super", "G"], label: "Tabs" },
             { keys: ["Super", "Q"], label: "Close" }
