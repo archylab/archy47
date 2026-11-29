@@ -8,8 +8,48 @@ hl.config({
   },
 })
 
--- Touchpad: 3-finger swipe left/right switches workspace
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- Touchpad: 3-finger swipe left/right. With the agent surface open (Super + A) it moves
+-- between the agents, and the workspace behind stays put; otherwise it switches
+-- workspace. Decided once per swipe, when the fingers start moving. Fingers left goes
+-- to the next workspace or agent, right to the previous one.
+local SWIPE_DISTANCE = 80        -- touchpad units the fingers must travel
+local swipe = { dx = 0, agents = false }
+
+local function agent_surface_open()
+  local mon = hl.get_active_monitor()
+  local sp = mon and mon.active_special_workspace
+  return sp ~= nil and sp.name == "special:agent"
+end
+
+hl.gesture({
+  fingers = 3,
+  direction = "horizontal",
+  action = {
+    start = function(e)
+      swipe.dx = (e.delta and e.delta.x) or 0
+      swipe.agents = agent_surface_open()
+    end,
+    update = function(e)
+      swipe.dx = swipe.dx + ((e.delta and e.delta.x) or 0)
+    end,
+    finish = function(e)
+      local dx = swipe.dx
+      swipe.dx = 0
+      if e.cancelled or math.abs(dx) < SWIPE_DISTANCE then return end
+      local forward = dx < 0
+      if swipe.agents then
+        local w = hl.get_active_window()
+        if w and w.group then  -- agents tabbed together (Super + G): next/previous tab
+          hl.dispatch(forward and hl.dsp.group.next() or hl.dsp.group.prev())
+        else
+          hl.dispatch(hl.dsp.window.cycle_next({ next = forward, tiled = true }))
+        end
+      else
+        hl.dispatch(hl.dsp.focus({ workspace = forward and "e+1" or "e-1" }))
+      end
+    end,
+  },
+})
 
 -- Touchpad: 3-finger swipe up opens the workspace overview (same as Super+Tab:
 -- see every workspace, drag windows between them, find a window); swipe down closes it.

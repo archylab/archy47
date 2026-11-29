@@ -30,7 +30,8 @@ default_agent() {
 }
 
 count() { hyprctl clients | grep -c 'class: archy47\.agent$'; }
-shown() { hyprctl monitors | grep -q 'special workspace: special:agent'; }
+# hyprctl prints it as "special workspace: <id> (special:agent)".
+shown() { hyprctl monitors | grep -q 'special workspace: .*(special:agent)'; }
 show_surface() { hyprctl dispatch 'hl.dsp.workspace.toggle_special("agent")' >/dev/null; }
 
 # New console window; the window rule puts it on special:agent, which shows the surface.

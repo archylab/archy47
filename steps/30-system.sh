@@ -81,7 +81,9 @@ install_system() {
     shell_tmp=$(mktemp -d)
     # Built ahead of time on the Archy47 USB image; used while the build inputs still match.
     local key
-    key=$(cat "$ARCHY47_ROOT"/VERSION "$ARCHY47_ROOT"/shell/build.sh "$ARCHY47_ROOT"/shell/rebrand.py 2>/dev/null | sha256sum | cut -d' ' -f1)
+    # Same inputs, same order, as the USB image build (archy47-iso build.sh).
+    key=$( { cat "$ARCHY47_ROOT"/VERSION "$ARCHY47_ROOT"/shell/build.sh "$ARCHY47_ROOT"/shell/rebrand.py
+             find "$ARCHY47_ROOT"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } 2>/dev/null | sha256sum | cut -d' ' -f1)
     if [[ -f $ARCHY47_ROOT/prebuilt/shell/shell.qml && $(cat "$ARCHY47_ROOT/prebuilt/shell.key" 2>/dev/null) = "$key" ]]; then
       cp -r "$ARCHY47_ROOT/prebuilt/shell" "$shell_tmp/shell"
       as_root rm -rf /usr/share/archy47/shell
