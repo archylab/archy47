@@ -153,4 +153,49 @@ for p in ui.rglob("*.qml"):
         p.write_text(s.replace('"-a", "DMS"', '"-a", "Predarch"'))
         done.append(str(p.relative_to(ui)))
 
+# 7. Predarch desktop widgets (shell/overlay/Modules/BuiltinDesktopPlugins/Predarch*.qml),
+#    registered next to the built-in clock and system monitor. Pixel style via PixelPanel.
+WIDGETS = [
+    # id, name, icon, description, width, height
+    ("predarchWeather", "Weather", "partly_cloudy_day", "Current weather, big pixel temperature", 300, 170),
+    ("predarchMedia", "Now Playing", "music_note", "Track, artist, pixel cover art and controls", 340, 150),
+    ("predarchCalendar", "Calendar", "calendar_month", "This month with today filled in", 300, 260),
+    ("predarchBattery", "Battery", "battery_full", "Charge as a row of pixel cells", 300, 130),
+    ("predarchSystem", "System Info", "terminal", "User, kernel, uptime, packages and memory", 320, 190),
+    ("predarchNote", "Sticky Note", "sticky_note_2", "A note you type into; it saves itself", 260, 220),
+    ("predarchTimer", "Focus Timer", "timer", "25 minutes of focus, 5 minute breaks", 260, 170),
+]
+reg = ""
+for wid, name, icon, desc, w, h in WIDGETS:
+    comp = "Predarch" + wid.removeprefix("predarch") + "Widget"
+    reg += f'''
+        registerWidget({{
+            id: "{wid}",
+            name: "{name}",
+            icon: "{icon}",
+            description: "{desc}",
+            type: "builtin",
+            component: "qs.Modules.BuiltinDesktopPlugins.{comp}",
+            defaultConfig: {{"transparency": 0.8}},
+            defaultSize: {{"width": {w}, "height": {h}}}
+        }});'''
+    if not (overlay / f"Modules/BuiltinDesktopPlugins/{comp}.qml").exists():
+        sys.exit(f"rebrand: widget {comp}.qml missing from shell/overlay")
+patch("Services/DesktopWidgetRegistry.qml", "    }\n\n    function registerLockBuiltins() {",
+      reg + "\n    }\n\n    function registerLockBuiltins() {")
+# The loader maps built-in types to components; anything else is treated as a plugin.
+cases = "".join(f'        case "{wid}":\n            return {wid}Component;\n' for wid, *_ in WIDGETS)
+comps = "".join(f'\n    property Component {wid}Component: Component {{\n        Predarch{wid.removeprefix("predarch")}Widget {{}}\n    }}\n'
+                for wid, *_ in WIDGETS)
+patch("Modules/Plugins/DesktopWidgetContent.qml",
+      '        case "systemMonitor":\n            return systemMonitorComponent;\n',
+      '        case "systemMonitor":\n            return systemMonitorComponent;\n' + cases)
+patch("Modules/Plugins/DesktopWidgetContent.qml",
+      "    property Component systemMonitorComponent: Component {\n        SystemMonitorWidget {}\n    }\n",
+      "    property Component systemMonitorComponent: Component {\n        SystemMonitorWidget {}\n    }\n" + comps)
+patch("Modules/DesktopWidgetLayer.qml",
+      'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor"',
+      'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor" || inst.widgetType.startsWith("predarch")',
+      count=2)
+
 print(f"rebrand: {len(set(done))} files patched")
