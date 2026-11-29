@@ -16,7 +16,8 @@ jobs:
         run: |
           shellcheck --version
           shellcheck -x -s bash install.sh lib/*.sh steps/*.sh hardware/*/install.sh \
-            hardware/*/profile.conf tools/*.sh archpilot/install.sh tests/*.sh
+            hardware/*/profile.conf tools/*.sh archpilot/install.sh tests/*.sh \
+            system/usr/local/bin/archy47-update migrations/*.sh
           python3 -m py_compile system/usr/local/bin/archy47-theme archpilot/archpilot.py \
             branding/logo/generate.py
           shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
@@ -30,6 +31,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: hardware detection and quirks on made-up machines
         run: tests/hardware.sh
+      - name: archy47-update and its migrations, in a throwaway home
+        run: tests/migrations.sh
       - name: 3-finger swipe (workspaces, or agents while the surface is open)
         run: |
           sudo apt-get install -y -qq lua5.4 >/dev/null

@@ -141,8 +141,10 @@ line per stage. Everything the commands print goes to a log in `~/.cache/archy47
 
 Options: `--gaming`, `--no-ai`, `--no-archpilot`, `--profile NAME`, `--yes`, `--dry-run`.
 
-Running it again updates Archy47. Files it replaces in `~/.config` are backed up to
-`~/.config/archy47-backup/<date>/`, and system files to `<file>.pre-archy47`.
+To update later, run `archy47-update` (see [Updating](#updating)). Running the installer
+again also works and resets Archy47's files to the current version. Files it replaces in
+`~/.config` are backed up to `~/.config/archy47-backup/<date>/`, and system files to
+`<file>.pre-archy47`.
 
 **Moving to another disk:** running from a USB SSD and want Archy47 on the internal drive?
 
@@ -152,6 +154,31 @@ Running it again updates Archy47. Files it replaces in `~/.config` are backed up
 - `sudo tools/clone-to-disk.sh /dev/nvme0n1` copies the running system as it is instead.
 
 Both erase the target disk and leave the running system untouched.
+
+## Updating
+
+```sh
+archy47-update             # pull Archy47, upgrade the system (pacman -Syu), run new migrations
+archy47-update --dry-run   # what it would do; changes nothing
+```
+
+Fixes reach existing installs as **migrations**: small scripts in `migrations/`, named
+`<unix time>-<what>.sh`, that change only what's needed (one line of a config, say) and
+keep your own edits. Each runs once, oldest first; done ones are recorded in
+`~/.local/state/archy47/migrations/` (per user) and, for system-wide ones, in
+`/var/lib/archy47/migrations/`. A new install marks every existing migration done, so
+it starts from today. If one fails, the update stops there and it runs again next time.
+Root steps ask for your password (sudo in a terminal, a password dialog otherwise);
+`--no-upgrade` and `--no-pull` skip those steps.
+
+Installed before `archy47-update` existed? Run it once from the repo, and it installs
+itself: `git -C ~/.local/share/archy47 pull && ~/.local/share/archy47/system/usr/local/bin/archy47-update`.
+
+**Writing a migration:** bring an old install to what `install.sh` sets up now, no
+further. It is sourced with `set -Eeuo pipefail` and the installer's helpers (`run`,
+`as_root`, `info`, `warn`); exit 0 when done or when there's nothing to do. It must be
+safe to run twice, and on a machine that never needed it. Put `# scope: system` on a line
+of its own for one that only changes files outside home. `tests/migrations.sh` runs them.
 
 ## Your accounts stay yours
 
@@ -163,6 +190,7 @@ with your own accounts after installing.
 ```
 install.sh, get.sh    the installer and the one-command bootstrap
 lib/  steps/          shared helpers, one file per install stage
+migrations/           fixes for existing installs, run by archy47-update
 packages/             package lists (base, desktop, apps, per GPU vendor, gaming)
 system/               files installed under / (session, greeter, helpers, the agent guide)
 hardware/<profile>/   per laptop: profile.conf, install.sh, packages.txt, files/

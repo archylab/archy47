@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Bring this Archy47 install up to date:
+#   1. pull the Archy47 repo it was installed from
+#   2. upgrade the whole system (pacman -Syu)
+#   3. run the migrations (the repo's migrations/) this machine hasn't run yet, oldest first
+#
+#   archy47-update              update
+#   archy47-update --dry-run    show what it would do, change nothing (it does fetch)
+#
+# Options:
+#   --no-pull      use the repo as it is
+#   --no-upgrade   skip pacman -Syu
+#
+# Root steps ask for your password: sudo in a terminal, a password dialog (pkexec)
+# otherwise. Output goes to ~/.cache/archy47/update-<date>.log.
+set -Eeuo pipefail
+
+DRY_RUN=0 PULL=1 UPGRADE=1
+usage() { sed -n '2,/^set -Eeuo/{/^set/d;s/^# \{0,1\}//;p}' "$0"; }
+for a in "$@"; do
+  case $a in
+    --dry-run)    DRY_RUN=1 ;;
+    --no-pull)    PULL=0 ;;
+    --no-upgrade) UPGRADE=0 ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "archy47-update: unknown option: $a (see --help)" >&2; exit 2 ;;
+  esac
+done
+((EUID != 0)) || { echo "archy47-update: run it as your normal user, not root" >&2; exit 1; }
+
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/archy47
+
+# The repo this install came from: $ARCHY47_DIR, the checkout this script lives in, the
+# one the installer recorded, or where get.sh, install-to-disk.sh and the VM test put it.
+find_repo() {
+  local self d
+  self=$(readlink -f "${BASH_SOURCE[0]}")
+  for d in "${ARCHY47_DIR:-}" "${self%/system/usr/local/bin/*}" "$(cat "$STATE_DIR/repo" 2>/dev/null)" \
+           "$HOME/.local/share/archy47" "$HOME/Developer/archy47" "$HOME/archy47"; do
+    [[ -n $d && -f $d/install.sh && -f $d/lib/common.sh ]] && { (cd "$d" && pwd); return 0; }
+  done
+  return 1
+}
+ARCHY47_ROOT=$(find_repo) || {
+  echo "archy47-update: can't find the Archy47 repo; set ARCHY47_DIR=/path/to/archy47" >&2
+  exit 1
+}
+export ARCHY47_ROOT DRY_RUN
+
+ARCHY47_LOG=${XDG_CACHE_HOME:-$HOME/.cache}/archy47/update-$(date +%Y%m%d-%H%M%S).log
+# shellcheck source=lib/common.sh
+source "$ARCHY47_ROOT/lib/common.sh"
+# shellcheck source=lib/migrations.sh
+source "$ARCHY47_ROOT/lib/migrations.sh"
+
+# One update at a time. A pid file rather than flock: background children (git's
+# auto-gc, gpg-agent) would inherit a lock fd and hold it. exec keeps the pid, so the
+# re-run after a pull still owns it.
+LOCK=$STATE_DIR/update.pid
+if [[ $DRY_RUN = 0 ]]; then
+  mkdir -p "$STATE_DIR"
+  pid=$(cat "$LOCK" 2>/dev/null || true)
+  if [[ -n $pid && $pid != "$$" ]] && kill -0 "$pid" 2>/dev/null; then
+    die "another archy47-update is running (pid $pid)"
+  fi
+  echo "$$" > "$LOCK"
+  trap '_cleanup; rm -f "$LOCK"' EXIT
+fi
+
+same_file() { [[ -f $1 && -f $2 && $(sha256sum < "$1") = "$(sha256sum < "$2")" ]]; }
+
+# Root: sudo when there's a terminal to type the password into, else a polkit dialog.
+if [[ -n ${ARCHY47_SUDO:-} ]]; then :
+elif [[ -t 0 ]] && has_cmd sudo; then ARCHY47_SUDO=sudo
+elif has_cmd pkexec; then ARCHY47_SUDO=pkexec
+else ARCHY47_SUDO=sudo
+fi
+export ARCHY47_SUDO
+SUDO_READY=0
+root_ready() {
+  [[ $DRY_RUN = 1 || $ARCHY47_SUDO != sudo || $SUDO_READY = 1 ]] && return 0
+  if ! sudo -n true 2>/dev/null; then
+    spin_stop
+    sudo -v -p "$(printf '  %s?%s  Your password, for the system upgrade: ' "$C_ACC" "$C_OFF")" || die "sudo failed"
+  fi
+  # Keep sudo alive for the rest of the run.
+  while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
+  SUDO_READY=1
+}
+
+# ---- 1. the repo ---------------------------------------------------------------
+pull_repo() {
+  step "Archy47"
+  local r=$ARCHY47_ROOT before after
+  if [[ ! -d $r/.git ]]; then
+    # A copy without git history (USB image, install-to-disk, VM test): make it a
+    # checkout of the real repo in place, which keeps untracked files like prebuilt/.
+    if [[ $DRY_RUN = 1 ]]; then
+      info "[dry-run] would turn ${r/#$HOME/\~} into a git checkout of $ARCHY47_URL"
+      ok "not a git checkout yet"
+      return 0
+    fi
+    run git -C "$r" init -q
+    run git -C "$r" remote add origin "$ARCHY47_URL.git"
+    if run git -C "$r" fetch -q --depth 1 origin main && run git -C "$r" checkout -q -f -B main origin/main; then
+      ok "v$(<"$r/VERSION"), now a git checkout"
+    else
+      rm -rf "$r/.git"
+      warn "couldn't fetch $ARCHY47_URL; using the copy in ${r/#$HOME/\~} as it is"
+    fi
+    return 0
+  fi
+  before=$(git -C "$r" rev-parse HEAD)
+  if [[ $DRY_RUN = 1 ]]; then
+    if git -C "$r" fetch -q 2>>"$LOG" && git -C "$r" rev-parse -q --verify '@{u}' >/dev/null; then
+      INCOMING=$(git -C "$r" rev-list --count "HEAD..@{u}")
+      NEW_MIGRATIONS=$(git -C "$r" diff --name-only --diff-filter=A HEAD '@{u}' -- migrations/ \
+                       | sed -n 's|^migrations/\([0-9][^/]*\)\.sh$|\1|p')
+      info "[dry-run] would pull $INCOMING new commit(s) into ${r/#$HOME/\~}"
+      ok "$INCOMING new commit(s)"
+    else
+      ok "couldn't fetch; would use the repo as it is"
+    fi
+    return 0
+  fi
+  if ! run git -C "$r" pull -q --ff-only; then
+    warn "couldn't pull ${r/#$HOME/\~} (offline, or local changes); using it as it is"
+    return 0
+  fi
+  after=$(git -C "$r" rev-parse HEAD)
+  if [[ $before = "$after" ]]; then
+    ok "v$(<"$r/VERSION"), up to date"
+  else
+    ok "v$(<"$r/VERSION"), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
+  fi
+}
+
+# ---- 2. the system -----------------------------------------------------------------
+upgrade_system() {
+  step "System upgrade"
+  local cmd=(pacman -Syu)
+  if [[ $DRY_RUN = 1 ]]; then
+    run "$ARCHY47_SUDO" "${cmd[@]}"
+    if has_cmd checkupdates; then
+      ok "$(checkupdates 2>/dev/null | wc -l) package(s) to upgrade"
+    else
+      ok "would upgrade every package"
+    fi
+    return 0
+  fi
+  root_ready
+  if [[ -t 0 && $ARCHY47_SUDO = sudo ]]; then
+    # In a terminal: pacman shows its list and asks, as usual.
+    spin_stop
+    printf '\n'
+    sudo "${cmd[@]}" || die "pacman -Syu failed"
+    printf '\n'
+  else
+    STEP_TITLE="System upgrade (pacman -Syu)"
+    as_root "${cmd[@]}" --noconfirm || die "pacman -Syu failed"
+  fi
+  ok "packages up to date"
+}
+
+# ---- 3. migrations -------------------------------------------------------------------
+run_migrations() {
+  step "Migrations"
+  local pending n done=0
+  mapfile -t pending < <(migration_pending)
+  if [[ $DRY_RUN = 1 ]]; then
+    for n in "${pending[@]}"; do info "[dry-run] would run $n ($(migration_scope "$n"))"; done
+    for n in ${NEW_MIGRATIONS:-}; do
+      [[ -f $MIGRATIONS_DIR/$n.sh ]] || info "[dry-run] would run $n (arrives with the pull)"
+    done
+    local total=$((${#pending[@]} + $(wc -w <<<"${NEW_MIGRATIONS:-}")))
+    ok "$( ((total)) && echo "$total to run" || echo "none to run")"
+    return 0
+  fi
+  if ((${#pending[@]} == 0)); then
+    ok "none to run"
+    return 0
+  fi
+  spin_stop
+  for n in "${pending[@]}"; do
+    [[ $(migration_scope "$n") = system ]] && root_ready
+    run_migration "$n"
+    ((MIGRATION_STATUS == 0)) || die "migration $n failed (exit $MIGRATION_STATUS); nothing after it ran. Fix it and run archy47-update again"
+    mark_migrations "$n"
+    ok "$n"
+    done=$((done + 1))
+  done
+  log "$done migration(s) applied"
+}
+
+# Keep /usr/local/bin/archy47-update itself current (and install it on machines from
+# before it existed, when this ran from the repo).
+refresh_self() {
+  local src=$ARCHY47_ROOT/system/usr/local/bin/archy47-update dest=/usr/local/bin/archy47-update
+  [[ -f $src ]] || return 0
+  same_file "$src" "$dest" && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would install $dest from the repo"
+    return 0
+  fi
+  root_ready
+  install_root_file system/usr/local/bin/archy47-update "$dest" 755 || warn "couldn't update $dest"
+}
+
+main() {
+  if [[ -z ${ARCHY47_UPDATE_CONTINUED:-} ]]; then
+    printf '\n  %sArchy47 update%s  %s%s%s\n\n' "$C_B" "$C_OFF" "$C_DIM" "${ARCHY47_ROOT/#$HOME/\~}" "$C_OFF"
+    [[ $DRY_RUN = 1 ]] && printf '  %sDry run: shows every step, changes nothing.%s\n' "$C_DIM" "$C_OFF"
+  fi
+  INCOMING=0 NEW_MIGRATIONS=""
+  if ((PULL)); then
+    pull_repo
+    # Carry on with the updater and migrations from the repo just pulled.
+    local next=$ARCHY47_ROOT/system/usr/local/bin/archy47-update
+    if [[ $DRY_RUN = 0 && -x $next ]] && ! same_file "$next" "$(readlink -f "$0")"; then
+      spin_stop
+      local args=(--no-pull)
+      ((UPGRADE)) || args+=(--no-upgrade)
+      ARCHY47_DIR=$ARCHY47_ROOT ARCHY47_UPDATE_CONTINUED=1 exec "$next" "${args[@]}"
+    fi
+  fi
+  ((UPGRADE)) && upgrade_system
+  run_migrations
+  refresh_self
+  [[ $STEP_OPEN = 1 ]] && ok ""
+  if [[ $DRY_RUN = 1 ]]; then
+    printf '\n  Dry run finished. Nothing was changed.\n\n'
+  else
+    printf '\n  %s%sArchy47 is up to date.%s %sLog: %s%s\n\n' "$C_ACC" "$C_B" "$C_OFF" "$C_DIM" "$LOG" "$C_OFF"
+  fi
+}
+
+main

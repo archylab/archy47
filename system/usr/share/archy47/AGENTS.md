@@ -23,6 +23,7 @@ https://github.com/archylab/archy47. You may change the system and its look when
 | Login screen | greetd + tuigreet, `/etc/greetd/config.toml` |
 | Keyring (Secret Service) | gnome-keyring, unlocked at login by `/etc/pam.d/greetd`; apps store tokens there |
 | Boot splash | Plymouth theme `archy47` |
+| Updates (repo pull, `pacman -Syu`, migrations) | `archy47-update` (`--dry-run` first); fixes for old installs go in the repo's `migrations/` |
 
 ## Colours
 One command recolours everything (shell, borders, GTK and Qt apps, terminal, editors):

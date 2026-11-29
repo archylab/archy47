@@ -27,7 +27,7 @@ hl.config({
       vibrancy = 0.2, vibrancy_darkness = 0.2, popups = true,
     },
   },
-  animations = { enabled = true, workspace_wraparound = true },  -- wrapping last->first slides the right way
+  animations = { enabled = true, workspace_wraparound = false },  -- the row never wraps; wraparound made desktop->1 slide the wrong way
   dwindle = { preserve_split = true },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 },
 })

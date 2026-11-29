@@ -84,5 +84,6 @@ install_hardware
 install_user_config
 [[ $WITH_ARCHPILOT = 1 ]] && install_archpilot
 install_branding
+init_updates
 [[ $WITH_AI = 1 ]] && wait_user_apps
 finish

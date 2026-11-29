@@ -154,9 +154,9 @@ run() {
   "$@" >>"$LOG" 2>&1
 }
 
-# Same, as root.
+# Same, as root: sudo, or what ARCHY47_SUDO says (archy47-update uses pkexec without a terminal).
 as_root() {
-  if [[ $EUID -eq 0 ]]; then run "$@"; else run sudo "$@"; fi
+  if [[ $EUID -eq 0 ]]; then run "$@"; else run "${ARCHY47_SUDO:-sudo}" "$@"; fi
 }
 
 # Install one file from the repo to an absolute path, as root, with a mode.
