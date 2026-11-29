@@ -15,9 +15,9 @@ done
 # fall back to hyprpolkitagent so pkexec still works.
 [ "$shell_up" = 1 ] || systemctl --user start hyprpolkitagent.service 2>/dev/null
 
-# First login: the Predarch look (pixel fonts, rounded corners, clean bar, Agents panel).
+# First login: the Predarch look (Inter type, frosted glass, floating bar, Agents panel).
 if [ "$shell_up" = 1 ] && [ ! -e "$state/style-set" ]; then
-  predarch-style pixel >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
+  predarch-style elegant >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
 fi
 
 # First login: a Predarch wallpaper.
@@ -25,7 +25,7 @@ marker="$state/wallpaper-set"
 if [ "$shell_up" = 1 ] && [ ! -e "$marker" ]; then
   current=$(dms ipc call wallpaper get 2>/dev/null)
   if [ -z "$current" ]; then
-    dms ipc call wallpaper set /usr/share/backgrounds/predarch/predarch-crimson.png >/dev/null 2>&1
+    dms ipc call wallpaper set /usr/share/backgrounds/predarch/predarch-silk-01.png >/dev/null 2>&1
   fi
   mkdir -p "${marker%/*}" && touch "$marker"
 fi

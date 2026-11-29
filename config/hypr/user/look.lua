@@ -9,29 +9,44 @@ hl.config({
     layout = "dwindle",
   },
   decoration = {
-    rounding_power = 2,
+    rounding_power = 2.4,  -- squircle-ish corners rather than plain circular arcs
     dim_special = 0.45,  -- dim the desktop behind the agent surface and scratchpad
+    -- Unfocused windows stay opaque (see-through text is hard to read) and dim very slightly.
     active_opacity = 1.0,
-    inactive_opacity = 0.92,
-    shadow = { enabled = true, range = 30, render_power = 4, offset = "0 5", color = "rgba(00000070)" },
-    blur = { enabled = true, size = 6, vibrancy = 0.1696 },
+    inactive_opacity = 1.0,
+    dim_inactive = true,
+    dim_strength = 0.06,
+    -- A wide, soft shadow under the focused window; a fainter one under the rest.
+    shadow = {
+      enabled = true, range = 42, render_power = 3, offset = "0 10",
+      color = "rgba(00000066)", color_inactive = "rgba(00000033)",
+    },
+    -- Frosted glass for the terminal, the shell's panels and popups.
+    blur = {
+      enabled = true, size = 8, noise = 0.015, contrast = 0.95, brightness = 0.85,
+      vibrancy = 0.2, vibrancy_darkness = 0.2, popups = true,
+    },
   },
   animations = { enabled = true },
   dwindle = { preserve_split = true },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 },
 })
 
--- Animations (springy, a bit snappier than stock)
+-- Animations: soft springs and long, gentle ease-outs. Things glide in and settle;
+-- nothing bounces or snaps.
 hl.curve("easeOutQuint", { type = "bezier", points = { {0.23, 1}, {0.32, 1} } })
-hl.curve("almostLinear", { type = "bezier", points = { {0.5, 0.5}, {0.75, 1} } })
+hl.curve("easeOutExpo", { type = "bezier", points = { {0.16, 1}, {0.3, 1} } })
 hl.curve("quick", { type = "bezier", points = { {0.15, 0}, {0.1, 1} } })
 hl.curve("linear", { type = "bezier", points = { {0, 0}, {1, 1} } })
-hl.curve("easy", { type = "spring", mass = 1, stiffness = 238.1191, damping = 24.21279333 })
+hl.curve("soft", { type = "spring", mass = 1, stiffness = 200, damping = 26 })
 hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
-hl.animation({ leaf = "border", enabled = true, speed = 5.39, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.79, spring = "easy" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, spring = "easy", style = "popin 87%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "linear", style = "popin 87%" })
-hl.animation({ leaf = "fade", enabled = true, speed = 3.03, bezier = "quick" })
-hl.animation({ leaf = "layers", enabled = true, speed = 3.81, bezier = "easeOutQuint" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2.5, bezier = "easeOutQuint", style = "slide" })
+hl.animation({ leaf = "border", enabled = true, speed = 6, bezier = "easeOutQuint" })
+hl.animation({ leaf = "windows", enabled = true, speed = 4.5, spring = "soft" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.2, spring = "soft", style = "popin 94%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "easeOutQuint", style = "popin 94%" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.6, bezier = "easeOutExpo" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 2, bezier = "quick" })
+hl.animation({ leaf = "fade", enabled = true, speed = 3, bezier = "quick" })
+hl.animation({ leaf = "layers", enabled = true, speed = 3.6, bezier = "easeOutExpo" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.4, bezier = "easeOutExpo", style = "slidefade 8%" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.4, bezier = "easeOutExpo", style = "slidefadevert 6%" })

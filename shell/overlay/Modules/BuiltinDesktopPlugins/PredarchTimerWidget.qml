@@ -1,5 +1,5 @@
 // Predarch desktop widget: a focus timer. 25 minutes of focus, then a 5 minute break.
-// Click to start or pause; right-click to reset.
+// Click to start or pause; right-click to reset. A thin ring shows the time gone.
 import QtQuick
 import Quickshell
 import qs.Common
@@ -8,10 +8,10 @@ import qs.DCommon.Widgets
 Item {
     id: root
 
-    property real widgetWidth: 260
-    property real widgetHeight: 170
-    property real defaultWidth: 260
-    property real defaultHeight: 170
+    property real widgetWidth: 300
+    property real widgetHeight: 160
+    property real defaultWidth: 300
+    property real defaultHeight: 160
     property real minWidth: 200
     property real minHeight: 140
     property string instanceId: ""
@@ -51,49 +51,62 @@ Item {
         }
     }
 
-    PixelPanel {
+    PredarchCard {
         title: root.breakTime ? "Break" : "Focus"
-        icon: root.breakTime ? "coffee" : "timer"
-        transparency: root.cfg.transparency ?? 0.8
+        detail: tick.running ? "Click to pause" : (root.remaining < root.total ? "Paused" : "Click to start")
+        transparency: root.cfg.transparency ?? 0.72
 
-        Column {
-            anchors.centerIn: parent
-            width: parent.width
-            spacing: 8
+        Item {
+            anchors.fill: parent
 
-            StyledText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: root.mmss
-                font.family: Theme.displayFontFamily
-                font.pixelSize: Math.min(root.height * 0.32, 56)
-                color: tick.running ? Theme.primary : Theme.surfaceText
-            }
-
-            Row {
-                id: blocks
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 3
-                readonly property int n: 12
-                readonly property int done: Math.floor((1 - root.remaining / root.total) * n)
-                Repeater {
-                    model: blocks.n
-                    delegate: Rectangle {
-                        required property int index
-                        width: 12
-                        height: 8
-                        radius: 8
-                        color: index < blocks.done ? Theme.primary : "transparent"
-                        border.width: 1
-                        border.color: Theme.withAlpha(Theme.primary, 0.35)
+            // Progress ring: a faint full circle, the elapsed part in the accent colour.
+            Canvas {
+                id: ring
+                readonly property real progress: 1 - root.remaining / root.total
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                width: Math.min(parent.height, parent.width * 0.45)
+                height: width
+                onProgressChanged: requestPaint()
+                Connections {
+                    target: Theme
+                    function onPrimaryChanged() { ring.requestPaint(); }
+                }
+                onPaint: {
+                    const ctx = getContext("2d");
+                    const r = width / 2 - 3;
+                    ctx.reset();
+                    ctx.lineWidth = 3;
+                    ctx.lineCap = "round";
+                    ctx.strokeStyle = Theme.withAlpha(Theme.surfaceText, 0.09);
+                    ctx.beginPath();
+                    ctx.arc(width / 2, height / 2, r, 0, Math.PI * 2);
+                    ctx.stroke();
+                    if (progress > 0) {
+                        ctx.strokeStyle = Theme.primary;
+                        ctx.beginPath();
+                        ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+                        ctx.stroke();
                     }
+                }
+                DIcon {
+                    anchors.centerIn: parent
+                    name: tick.running ? "pause" : (root.breakTime ? "coffee" : "play_arrow")
+                    size: parent.width * 0.32
+                    color: tick.running ? Theme.primary : Theme.withAlpha(Theme.surfaceText, 0.7)
                 }
             }
 
             StyledText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: tick.running ? "click to pause · right-click to reset" : "click to start"
-                color: Theme.surfaceVariantText
-                font.pixelSize: Theme.fontSizeSmall
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.mmss
+                fontToken: "display"
+                font.weight: Font.Light
+                font.features: { "tnum": 1 }
+                font.letterSpacing: -1
+                font.pixelSize: Math.min(root.height * 0.3, 52)
+                color: Theme.surfaceText
             }
         }
 

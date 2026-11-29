@@ -1,4 +1,5 @@
-// Predarch desktop widget: a fetch-style system card (user, kernel, uptime, packages).
+// Predarch desktop widget: a fetch-style system card (kernel, uptime, packages, memory),
+// as quiet label/value rows.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -48,38 +49,49 @@ Item {
         onTriggered: probe.running = true
     }
 
-    PixelPanel {
+    PredarchCard {
         title: (UserInfoService.username || "user") + "@" + (UserInfoService.hostname || "predarch")
-        icon: "terminal"
-        transparency: root.cfg.transparency ?? 0.8
+        transparency: root.cfg.transparency ?? 0.72
 
         Column {
             anchors.fill: parent
-            spacing: 4
+            spacing: 0
             Repeater {
                 model: [
                     ["OS", "Predarch"],
                     ["Kernel", root.info.kernel ?? ""],
                     ["Uptime", root.info.uptime ?? ""],
                     ["Packages", root.info.packages ?? ""],
-                    ["Memory", root.info.memory ?? ""],
-                    ["Shell", "Predarch Shell"]
+                    ["Memory", root.info.memory ?? ""]
                 ]
-                delegate: Row {
+                delegate: Item {
                     required property var modelData
-                    spacing: 0
-                    StyledText {
-                        width: 90
-                        text: parent.modelData[0]
-                        color: Theme.primary
-                        font.family: Theme.monoFontFamily
-                        font.pixelSize: Theme.fontSizeMedium
+                    required property int index
+                    width: parent.width
+                    height: parent.height / 5
+
+                    Rectangle {
+                        visible: parent.index > 0
+                        anchors.top: parent.top
+                        width: parent.width
+                        height: 1
+                        color: Theme.withAlpha(Theme.surfaceText, 0.06)
                     }
                     StyledText {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.modelData[0]
+                        color: Theme.withAlpha(Theme.surfaceText, 0.5)
+                        font.pixelSize: Theme.fontSizeSmall + 1
+                    }
+                    StyledText {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
                         text: parent.modelData[1]
                         color: Theme.surfaceText
-                        font.family: Theme.monoFontFamily
-                        font.pixelSize: Theme.fontSizeMedium
+                        font.pixelSize: Theme.fontSizeSmall + 1
+                        font.features: { "tnum": 1 }
+                        wrapMode: Text.NoWrap
                     }
                 }
             }

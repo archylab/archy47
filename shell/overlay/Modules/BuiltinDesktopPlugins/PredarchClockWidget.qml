@@ -1,6 +1,6 @@
 // Predarch desktop widget: the clock. Predarch's own, not upstream's DClockWidget:
-// a big time in the display font, the date in the header, and the day as a row of
-// 24 hour cells (same cells as the battery widget). Card style via PixelPanel.
+// a big, light time in the display font, the day and date in the caption, and the day
+// so far as a hairline with a dot at the current time. Card style via PredarchCard.
 import QtQuick
 import Quickshell
 import qs.Common
@@ -10,10 +10,10 @@ import qs.DCommon.Widgets
 Item {
     id: root
 
-    property real widgetWidth: 300
-    property real widgetHeight: 170
-    property real defaultWidth: 300
-    property real defaultHeight: 170
+    property real widgetWidth: 340
+    property real widgetHeight: 190
+    property real defaultWidth: 340
+    property real defaultHeight: 190
     property real minWidth: 220
     property real minHeight: 140
     property string instanceId: ""
@@ -49,11 +49,10 @@ Item {
         }
     }
 
-    PixelPanel {
-        title: Qt.locale().standaloneDayName(root.now.getDay()) + " · " + root.now.getDate() + " "
-               + Qt.locale().standaloneMonthName(root.now.getMonth())
-        icon: "schedule"
-        transparency: root.cfg.transparency ?? 0.8
+    PredarchCard {
+        title: Qt.locale().standaloneDayName(root.now.getDay())
+        detail: root.now.getDate() + " " + Qt.locale().standaloneMonthName(root.now.getMonth())
+        transparency: root.cfg.transparency ?? 0.72
 
         Item {
             id: face
@@ -62,63 +61,77 @@ Item {
             Row {
                 id: timeRow
                 anchors.left: parent.left
-                // Centred in the space above the hour cells.
-                y: Math.max(0, (face.height - cells.height - height) / 2)
-                spacing: 8
+                anchors.leftMargin: -big.font.pixelSize * 0.04   // optical alignment with the caption
+                // Centred in the space above the day line.
+                y: Math.max(0, (face.height - dayLine.height - height) / 2)
+                spacing: 10
 
                 StyledText {
                     id: big
                     text: root.hh + ":" + root.mm
-                    font.family: Theme.displayFontFamily
-                    // As big as fits: the height above the hour cells, or the width
+                    fontToken: "display"
+                    font.weight: Font.Light
+                    // As big as fits: the height above the day line, or the width
                     // (about 0.6 em per glyph, plus room for the seconds column).
-                    font.pixelSize: Math.max(24, Math.min((face.height - cells.height - 8) * 0.9,
-                                                          face.width / (text.length * 0.6 + 1.3)))
+                    readonly property real size: Math.max(24, Math.min((face.height - dayLine.height - 12) * 0.95,
+                                                                       face.width / ((root.hh.length + 3) * 0.58 + 1.4)))
+                    font.pixelSize: size
+                    font.letterSpacing: -size * 0.03
+                    font.features: { "tnum": 1 }
                     color: Theme.surfaceText
+                    wrapMode: Text.NoWrap
                 }
 
                 Column {
                     anchors.bottom: big.bottom
-                    anchors.bottomMargin: big.font.pixelSize * 0.14
-                    spacing: 2
+                    anchors.bottomMargin: big.font.pixelSize * 0.17
+                    spacing: 0
 
                     StyledText {
                         visible: !root.use24h && SettingsData.showAmPm
                         text: root.hour < 12 ? "AM" : "PM"
                         color: Theme.primary
                         font.pixelSize: Theme.fontSizeSmall
-                        font.letterSpacing: 1
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.8
                     }
                     StyledText {
                         visible: root.showSeconds
                         text: root.ss
-                        color: Theme.surfaceVariantText
-                        font.family: Theme.displayFontFamily
-                        font.pixelSize: Math.max(Theme.fontSizeMedium, big.font.pixelSize * 0.32)
+                        fontToken: "display"
+                        font.weight: Font.Light
+                        font.features: { "tnum": 1 }
+                        color: Theme.withAlpha(Theme.surfaceText, 0.45)
+                        font.pixelSize: Math.max(Theme.fontSizeMedium, big.font.pixelSize * 0.3)
                     }
                 }
             }
 
-            // The day so far: one cell per hour, the current hour half lit.
-            Row {
-                id: cells
+            // The day so far, as a hairline with a glowing dot at "now".
+            Item {
+                id: dayLine
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: 10
-                spacing: 3
+                height: 8
 
-                Repeater {
-                    model: 24
-                    delegate: Rectangle {
-                        required property int index
-                        width: (cells.width - cells.spacing * 23) / 24
-                        height: cells.height
-                        radius: 3
-                        color: index < root.hour ? Theme.primary
-                             : index === root.hour ? Theme.withAlpha(Theme.primary, 0.55)
-                             : Theme.withAlpha(Theme.primary, 0.15)
-                    }
+                PredarchMeter {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 2
+                    value: root.dayProgress
+                    fillColor: Theme.withAlpha(Theme.primary, 0.7)
+                }
+                Rectangle {
+                    x: Math.max(0, Math.min(parent.width - width, parent.width * root.dayProgress - width / 2))
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: Theme.primary
+                    border.width: 2
+                    border.color: Theme.withAlpha(Theme.primary, 0.35)
                 }
             }
         }

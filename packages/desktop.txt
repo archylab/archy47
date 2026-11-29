@@ -32,10 +32,10 @@ playerctl
 
 noto-fonts
 noto-fonts-emoji
-inter-font
+inter-font             # interface and display type (predarch-style elegant)
 ttf-jetbrains-mono-nerd
-ttf-terminus-nerd      # pixel UI font (predarch-style pixel)
-ttf-3270-nerd          # pixel display font: clocks, headings
+ttf-terminus-nerd      # pixel UI font (optional look: predarch-style pixel)
+ttf-3270-nerd          # pixel display font (optional look: predarch-style pixel)
 ttf-nerd-fonts-symbols
 papirus-icon-theme
 xdg-user-dirs          # Documents, Downloads, Pictures, ...

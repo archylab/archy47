@@ -126,6 +126,9 @@ def antigravity():
             rows, updated = c["rows"], c["updated"]
     except (OSError, ValueError, KeyError):
         pass
+    # Not signed in: running agy would start a browser sign-in on every refresh.
+    if rows is None and not os.path.exists(os.path.join(HOME, ".config", "antigravity", "credential-user-scope")):
+        rows = []
     if rows is None:
         import subprocess
         try:
@@ -135,10 +138,10 @@ def antigravity():
             out = ""
         rows = [l.split("\t") for l in out.splitlines() if l.count("\t") >= 3]
         updated = int(now)
-        if rows:
-            os.makedirs(CACHE, exist_ok=True)
-            with open(path, "w") as f:
-                json.dump({"updated": updated, "rows": rows}, f)
+        # Cache failures too, so a broken or slow agy is retried every 5 minutes, not every minute.
+        os.makedirs(CACHE, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump({"updated": updated, "rows": rows}, f)
     for group, kind, remaining, reset in (r[:4] for r in rows):
         try:
             used = 100 - float(remaining.strip().rstrip("%"))

@@ -1,4 +1,4 @@
-// Predarch desktop widget: battery as a row of pixel cells.
+// Predarch desktop widget: battery charge, a big light figure over a thin meter.
 import QtQuick
 import qs.Common
 import qs.Services
@@ -19,14 +19,12 @@ Item {
     enabled: instanceData?.enabled ?? true
 
     readonly property real level: BatteryService.batteryLevel
-    readonly property int cells: 10
-    readonly property int lit: Math.ceil(level / 100 * cells)
-    readonly property color cellColor: level <= 15 && !BatteryService.isCharging ? Theme.error : Theme.primary
+    readonly property color fillColor: level <= 15 && !BatteryService.isCharging ? Theme.error : Theme.primary
 
-    PixelPanel {
-        title: BatteryService.isCharging ? "Battery · charging" : (BatteryService.isPluggedIn ? "Battery · plugged in" : "Battery")
-        icon: BatteryService.isCharging ? "battery_charging_full" : "battery_full"
-        transparency: root.cfg.transparency ?? 0.8
+    PredarchCard {
+        title: "Battery"
+        detail: BatteryService.isCharging ? "Charging" : (BatteryService.isPluggedIn ? "Plugged in" : (BatteryService.formatTimeRemaining() || ""))
+        transparency: root.cfg.transparency ?? 0.72
 
         StyledText {
             anchors.centerIn: parent
@@ -36,42 +34,43 @@ Item {
             font.pixelSize: Theme.fontSizeMedium
         }
 
-        Column {
+        Item {
             visible: BatteryService.batteryAvailable
             anchors.fill: parent
-            spacing: 8
 
             Row {
-                spacing: 10
+                anchors.left: parent.left
+                anchors.bottom: meter.top
+                anchors.bottomMargin: 12
+                spacing: 2
                 StyledText {
-                    text: Math.round(root.level) + "%"
-                    font.family: Theme.displayFontFamily
-                    font.pixelSize: 34
+                    id: figure
+                    text: Math.round(root.level)
+                    fontToken: "display"
+                    font.weight: Font.Light
+                    font.features: { "tnum": 1 }
+                    font.letterSpacing: -1
+                    font.pixelSize: Math.min(44, Math.max(28, root.height * 0.3))
                     color: Theme.surfaceText
                 }
                 StyledText {
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 6
-                    text: BatteryService.formatTimeRemaining() || ""
-                    color: Theme.surfaceVariantText
-                    font.pixelSize: Theme.fontSizeSmall
+                    anchors.baseline: figure.baseline
+                    text: "%"
+                    fontToken: "display"
+                    font.weight: Font.Light
+                    font.pixelSize: figure.font.pixelSize * 0.5
+                    color: Theme.withAlpha(Theme.surfaceText, 0.45)
                 }
             }
 
-            Row {
-                id: bar
-                width: parent.width
-                spacing: 3
-                Repeater {
-                    model: root.cells
-                    delegate: Rectangle {
-                        required property int index
-                        width: (bar.width - bar.spacing * (root.cells - 1)) / root.cells
-                        height: 16
-                        radius: 4
-                        color: index < root.lit ? root.cellColor : Theme.withAlpha(root.cellColor, 0.15)
-                    }
-                }
+            PredarchMeter {
+                id: meter
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 6
+                value: root.level / 100
+                fillColor: root.fillColor
             }
         }
     }

@@ -1,4 +1,4 @@
-// Predarch desktop widget: what's playing, with pixelated cover art and controls.
+// Predarch desktop widget: what's playing, with cover art and controls.
 import QtQuick
 import Quickshell.Services.Mpris
 import qs.Common
@@ -21,48 +21,46 @@ Item {
 
     readonly property MprisPlayer player: MprisController.activePlayer
 
-    PixelPanel {
+    PredarchCard {
         title: root.player?.isPlaying ? "Now playing" : "Media"
-        icon: "music_note"
-        transparency: root.cfg.transparency ?? 0.8
+        detail: root.player?.identity ?? ""
+        transparency: root.cfg.transparency ?? 0.72
 
         StyledText {
             anchors.centerIn: parent
             visible: !root.player
             text: "Nothing playing"
-            color: Theme.surfaceVariantText
+            color: Theme.withAlpha(Theme.surfaceText, 0.4)
             font.pixelSize: Theme.fontSizeMedium
         }
 
         Row {
             visible: !!root.player
             anchors.fill: parent
-            spacing: 12
+            spacing: 16
 
             Rectangle {
                 id: art
                 width: parent.height
                 height: parent.height
-                radius: 8
-                color: Theme.withAlpha(Theme.primary, 0.15)
-                border.width: 1
-                border.color: Theme.withAlpha(Theme.primary, 0.35)
+                radius: Math.max(8, Theme.cornerRadius - 8)
+                color: Theme.withAlpha(Theme.surfaceText, 0.06)
+                clip: true
                 DIcon {
                     anchors.centerIn: parent
                     visible: cover.status !== Image.Ready
-                    name: "album"
-                    size: parent.height * 0.5
-                    color: Theme.primary
+                    name: "music_note"
+                    size: parent.height * 0.4
+                    color: Theme.withAlpha(Theme.surfaceText, 0.35)
                 }
-                // Cover art drawn small and scaled up without smoothing: pixel art.
                 Image {
                     id: cover
                     anchors.fill: parent
-                    anchors.margins: 1
                     source: root.player?.trackArtUrl ?? ""
-                    sourceSize.width: 32
-                    sourceSize.height: 32
-                    smooth: false
+                    sourceSize.width: 256
+                    sourceSize.height: 256
+                    smooth: true
+                    mipmap: true
                     fillMode: Image.PreserveAspectCrop
                 }
             }
@@ -70,46 +68,48 @@ Item {
             Column {
                 width: parent.width - art.width - parent.spacing
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                spacing: 3
                 StyledText {
                     width: parent.width
                     text: root.player?.trackTitle || "Unknown track"
                     color: Theme.surfaceText
                     font.pixelSize: Theme.fontSizeLarge
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                     wrapMode: Text.NoWrap
                 }
                 StyledText {
                     width: parent.width
-                    text: root.player?.trackArtist || root.player?.identity || ""
-                    color: Theme.surfaceVariantText
-                    font.pixelSize: Theme.fontSizeSmall
+                    text: root.player?.trackArtist || ""
+                    color: Theme.withAlpha(Theme.surfaceText, 0.55)
+                    font.pixelSize: Theme.fontSizeSmall + 1
                     elide: Text.ElideRight
                     wrapMode: Text.NoWrap
                 }
                 Row {
-                    spacing: 8
-                    topPadding: 4
+                    spacing: 10
+                    topPadding: 8
                     Repeater {
                         model: [
-                            {"icon": "skip_previous", "act": () => root.player?.previous(), "on": root.player?.canGoPrevious ?? false},
-                            {"icon": root.player?.isPlaying ? "pause" : "play_arrow", "act": () => root.player?.togglePlaying(), "on": root.player?.canTogglePlaying ?? false},
-                            {"icon": "skip_next", "act": () => root.player?.next(), "on": root.player?.canGoNext ?? false}
+                            {"icon": "skip_previous", "main": false, "act": () => root.player?.previous(), "on": root.player?.canGoPrevious ?? false},
+                            {"icon": root.player?.isPlaying ? "pause" : "play_arrow", "main": true, "act": () => root.player?.togglePlaying(), "on": root.player?.canTogglePlaying ?? false},
+                            {"icon": "skip_next", "main": false, "act": () => root.player?.next(), "on": root.player?.canGoNext ?? false}
                         ]
                         delegate: Rectangle {
                             required property var modelData
-                            width: 30
-                            height: 30
-                            radius: 8
-                            color: hover.containsMouse ? Theme.primary : "transparent"
-                            border.width: 1
-                            border.color: Theme.withAlpha(Theme.primary, 0.35)
-                            opacity: modelData.on ? 1 : 0.4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: modelData.main ? 36 : 30
+                            height: width
+                            radius: width / 2
+                            color: modelData.main ? (hover.containsMouse ? Qt.lighter(Theme.primary, 1.1) : Theme.primary)
+                                 : (hover.containsMouse ? Theme.withAlpha(Theme.surfaceText, 0.1) : "transparent")
+                            opacity: modelData.on ? 1 : 0.35
+                            Behavior on color { ColorAnimation { duration: 150 } }
                             DIcon {
                                 anchors.centerIn: parent
                                 name: parent.modelData.icon
-                                size: 18
-                                color: hover.containsMouse ? Theme.onPrimary : Theme.primary
+                                size: parent.modelData.main ? 20 : 18
+                                color: parent.modelData.main ? Theme.onPrimary : Theme.surfaceText
                             }
                             MouseArea {
                                 id: hover

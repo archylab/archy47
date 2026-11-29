@@ -154,18 +154,18 @@ for p in ui.rglob("*.qml"):
         done.append(str(p.relative_to(ui)))
 
 # 7. Predarch desktop widgets (shell/overlay/Modules/BuiltinDesktopPlugins/Predarch*.qml),
-#    registered next to the built-in clock and system monitor. Pixel style via PixelPanel.
+#    registered next to the built-in clock and system monitor. Card style via PredarchCard.
 WIDGETS = [
     # id, name, icon, description, width, height
-    ("predarchAgentUsage", "Agent Usage", "smart_toy", "Plan limits for Claude, Codex, Antigravity and Grok", 320, 300),
-    ("predarchClock", "Clock", "schedule", "Big time, the date, and the day as 24 hour cells", 300, 170),
-    ("predarchWeather", "Weather", "partly_cloudy_day", "Current weather, big pixel temperature", 300, 170),
-    ("predarchMedia", "Now Playing", "music_note", "Track, artist, pixel cover art and controls", 340, 150),
-    ("predarchCalendar", "Calendar", "calendar_month", "This month with today filled in", 300, 260),
-    ("predarchBattery", "Battery", "battery_full", "Charge as a row of pixel cells", 300, 130),
+    ("predarchAgentUsage", "Agent Usage", "smart_toy", "Plan limits for Claude, Codex, Antigravity and Grok", 340, 300),
+    ("predarchClock", "Clock", "schedule", "Big time, the date, and how much of the day has gone", 340, 190),
+    ("predarchWeather", "Weather", "partly_cloudy_day", "Current weather and how it feels outside", 300, 170),
+    ("predarchMedia", "Now Playing", "music_note", "Track, artist, cover art and controls", 340, 150),
+    ("predarchCalendar", "Calendar", "calendar_month", "This month with today marked", 300, 280),
+    ("predarchBattery", "Battery", "battery_full", "Charge and time remaining", 300, 130),
     ("predarchSystem", "System Info", "terminal", "User, kernel, uptime, packages and memory", 320, 190),
     ("predarchNote", "Sticky Note", "sticky_note_2", "A note you type into; it saves itself", 260, 220),
-    ("predarchTimer", "Focus Timer", "timer", "25 minutes of focus, 5 minute breaks", 260, 170),
+    ("predarchTimer", "Focus Timer", "timer", "25 minutes of focus, 5 minute breaks", 300, 160),
 ]
 reg = ""
 for wid, name, icon, desc, w, h in WIDGETS:

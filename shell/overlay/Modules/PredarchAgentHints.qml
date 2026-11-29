@@ -41,19 +41,19 @@ Variants {
 
         Rectangle {
             id: pill
-            width: row.implicitWidth + 28
-            height: row.implicitHeight + 14
+            width: row.implicitWidth + 32
+            height: row.implicitHeight + 16
             radius: height / 2
-            color: Theme.withAlpha(Theme.hostSurface, 0.92)
+            color: Theme.withAlpha(Theme.hostSurface, 0.86)
             border.width: 1
-            border.color: Theme.withAlpha(Theme.outline, 0.18)
+            border.color: Theme.withAlpha(Theme.surfaceText, 0.08)
             opacity: win.open ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 140 } }
 
             Row {
                 id: row
                 anchors.centerIn: parent
-                spacing: 18
+                spacing: 22
 
                 Repeater {
                     model: win.hints
@@ -70,22 +70,25 @@ Variants {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(height, cap.implicitWidth + 12)
                                 height: cap.implicitHeight + 6
-                                radius: 5
-                                color: Theme.withAlpha(Theme.primary, 0.16)
+                                radius: 6
+                                color: Theme.withAlpha(Theme.surfaceText, 0.07)
+                                border.width: 1
+                                border.color: Theme.withAlpha(Theme.surfaceText, 0.10)
                                 StyledText {
                                     id: cap
                                     anchors.centerIn: parent
                                     text: parent.modelData
-                                    color: Theme.primary
-                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.surfaceText
+                                    font.pixelSize: Theme.fontSizeSmall - 1
+                                    font.weight: Font.Medium
                                 }
                             }
                         }
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            leftPadding: 4
+                            leftPadding: 5
                             text: hint.modelData.label
-                            color: Theme.surfaceVariantText
+                            color: Theme.withAlpha(Theme.surfaceText, 0.6)
                             font.pixelSize: Theme.fontSizeSmall
                         }
                     }

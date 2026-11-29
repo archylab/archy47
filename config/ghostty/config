@@ -2,14 +2,25 @@
 # written by DankMaterialShell to ~/.config/ghostty/themes/dankcolors.
 theme = dankcolors
 
+# Type: JetBrains Mono with a little more line height, ligatures for -> != >= etc.
 font-family = JetBrainsMono Nerd Font
 font-size = 11.5
-background-opacity = 0.88
+adjust-cell-height = 12%
+font-feature = calt
+font-feature = liga
+
+# Frosted glass, generous margins, no title bar (Hyprland draws the corners and border).
+background-opacity = 0.86
 background-blur = true
-window-padding-x = 12
-window-padding-y = 10
+window-padding-x = 18
+window-padding-y = 14
+window-padding-balance = true
+window-padding-color = extend
 window-decoration = none
+unfocused-split-opacity = 0.82
+
 cursor-style = bar
+cursor-style-blink = true
 confirm-close-surface = false
 gtk-single-instance = true
 shell-integration-features = no-cursor,sudo,title

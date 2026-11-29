@@ -1,4 +1,4 @@
-// Predarch desktop widget: current weather, big pixel temperature.
+// Predarch desktop widget: current weather, a big light temperature.
 import QtQuick
 import qs.Common
 import qs.Services
@@ -22,10 +22,10 @@ Item {
     Component.onCompleted: WeatherService.addRef()
     Component.onDestruction: WeatherService.removeRef()
 
-    PixelPanel {
+    PredarchCard {
         title: root.w.city || "Weather"
-        icon: "partly_cloudy_day"
-        transparency: root.cfg.transparency ?? 0.8
+        detail: root.w.available ? WeatherService.getWeatherCondition(root.w.wCode) : ""
+        transparency: root.cfg.transparency ?? 0.72
 
         StyledText {
             anchors.centerIn: parent
@@ -35,36 +35,37 @@ Item {
             font.pixelSize: Theme.fontSizeMedium
         }
 
-        Row {
+        Item {
             visible: root.w.available
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 14
+            anchors.fill: parent
 
-            DIcon {
-                name: WeatherService.getWeatherIcon(root.w.wCode, root.w.isDay)
-                size: Math.min(root.height * 0.38, 64)
-                color: Theme.primary
+            StyledText {
+                id: temp
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: -10
+                text: WeatherService.formatTemp(root.w.temp)
+                fontToken: "display"
+                font.weight: Font.Light
+                font.letterSpacing: -1
+                font.pixelSize: Math.min(root.height * 0.32, 56)
+                color: Theme.surfaceText
             }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                StyledText {
-                    text: WeatherService.formatTemp(root.w.temp)
-                    font.family: Theme.displayFontFamily
-                    font.pixelSize: Math.min(root.height * 0.3, 52)
-                    color: Theme.surfaceText
-                }
-                StyledText {
-                    text: WeatherService.getWeatherCondition(root.w.wCode)
-                    color: Theme.surfaceText
-                    font.pixelSize: Theme.fontSizeMedium
-                }
-                StyledText {
-                    text: "Feels " + WeatherService.formatTemp(root.w.feelsLike) + " · " + root.w.humidity + "% · " + root.w.wind
-                    color: Theme.surfaceVariantText
-                    font.pixelSize: Theme.fontSizeSmall
-                }
+            DIcon {
+                anchors.right: parent.right
+                anchors.verticalCenter: temp.verticalCenter
+                name: WeatherService.getWeatherIcon(root.w.wCode, root.w.isDay)
+                size: temp.font.pixelSize
+                color: Theme.primary
+            }
+            StyledText {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                text: "Feels like " + WeatherService.formatTemp(root.w.feelsLike) + "   ·   " + root.w.humidity + "% humidity"
+                color: Theme.withAlpha(Theme.surfaceText, 0.5)
+                font.pixelSize: Theme.fontSizeSmall
+                wrapMode: Text.NoWrap
             }
         }
     }

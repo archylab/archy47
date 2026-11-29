@@ -67,11 +67,11 @@ PY
   info "theme: Crimson, dark"
 }
 
-# Predarch's look for the shell (predarch-style pixel: rounded corners, clean bar, the
-# Agents panel), applied once per style version so later changes in Shell settings
+# Predarch's look for the shell (predarch-style elegant: Inter type, frosted glass panels,
+# a floating bar, the Agents panel), applied once per style version so later changes in Shell settings
 # stick. The marker is a separate file because DMS drops unknown keys from settings.json.
 # A first install has no bar yet; predarch-session applies the style at first login.
-SHELL_STYLE=1
+SHELL_STYLE=2   # 2: elegant replaces pixel as the default look
 init_shell_style() {
   local marker=$HOME/.config/predarch/shell-style
   [[ $(cat "$marker" 2>/dev/null) -ge $SHELL_STYLE ]] 2>/dev/null && return 0
@@ -92,10 +92,10 @@ os.makedirs(os.path.dirname(p), exist_ok=True)
 json.dump(d, open(p, "w"), indent=2)
 PY
   if [[ -f $HOME/.config/dms/settings.json ]]; then
-    /usr/local/bin/predarch-style pixel >/dev/null 2>&1 || warn "couldn't apply the shell style; run predarch-style pixel"
+    /usr/local/bin/predarch-style elegant >/dev/null 2>&1 || warn "couldn't apply the shell style; run predarch-style elegant"
   fi
   mkdir -p "${marker%/*}" && echo "$SHELL_STYLE" > "$marker"
-  info "shell style: rounded corners, clean bar, Agents panel"
+  info "shell style: elegant (frosted glass, floating bar, Agents panel)"
 }
 
 # Claude Code reports its plan limits only to its status line; Predarch's status line

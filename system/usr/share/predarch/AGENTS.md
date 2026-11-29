@@ -29,6 +29,12 @@ One command recolours everything (shell, borders, GTK and Qt apps, terminal, edi
 `predarch-theme <crimson|ember|amber|forest|ocean|indigo|violet|rose|mono|#rrggbb|wallpaper|dark|light>`.
 Use it rather than editing colours in individual apps.
 
+## Look
+`predarch-style <elegant|pixel|default>` sets the shell's whole look in one go: fonts, corner
+radius, glass and shadows, the bar, window borders and gaps. `elegant` is Predarch's default.
+For a single tweak, change that one setting with `dms ipc call settings set <key> <value>`.
+Desktop widgets live in the Predarch Shell source (`shell/overlay/` in the repo).
+
 ## Check your work
 - After Hyprland changes: `hyprctl reload`, then `hyprctl configerrors`, and fix what it reports.
 - After JSON edits, make sure the file still parses.

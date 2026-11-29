@@ -3,7 +3,7 @@
 <h1 align="center">Predarch</h1>
 <p align="center"><b>Agentic Linux, for gamers and developers.</b></p>
 
-<p align="center"><img src="branding/wallpapers/predarch-crimson.png" alt="A Predarch wallpaper: pixel-art peaks under a crimson night sky" width="720"></p>
+<p align="center"><img src="docs/screenshots/desktop.png" alt="The Predarch desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
 
 Predarch is Arch Linux with a fast, good-looking desktop (Hyprland and DankMaterialShell),
 AI assistants that can set your system up for you, and the drivers and tuning gaming
@@ -13,6 +13,28 @@ after that is normal Arch: official packages, `pacman -Syu`.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/krnblds/predarch/main/get.sh | sh
 ```
+
+## The look
+
+Frosted glass panels with a hairline edge and a soft shadow, a floating bar, Inter type
+with light, tabular numerals, one 18 px corner radius everywhere, 1 px window borders, and
+motion that glides rather than bounces. Everything follows one accent colour.
+
+<p align="center"><img src="docs/screenshots/windows.png" alt="Three glass Ghostty terminals tiled by Hyprland: code, fastfetch and btop" width="860"></p>
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/screenshots/launcher.png" alt="The app launcher open over the desktop"></td>
+    <td width="38%"><img src="docs/screenshots/widgets.png" alt="Close-up of the clock, weather, calendar and agent-limit widgets"></td>
+  </tr>
+  <tr>
+    <td>The launcher (Super+Space)</td>
+    <td>Desktop widgets: clock, weather, calendar, agent limits; also battery, media, focus timer, notes and system info</td>
+  </tr>
+</table>
+
+Prefer the earlier pixel-font look, or the stock shell? `predarch-style pixel` or
+`predarch-style default`; `predarch-style elegant` brings this one back.
 
 ## Agentic
 
@@ -61,7 +83,10 @@ predarch-theme wallpaper    # colours from your wallpaper
 predarch-theme light        # or dark, toggle
 ```
 
-Eight wallpapers come with it, anime scenes and cityscapes: crimson, ocean, forest, amber, violet, rose, indigo and mono.
+<p align="center"><img src="docs/screenshots/themes.png" alt="The same desktop in four themes: crimson, ember, violet and ocean" width="860"></p>
+
+40 wallpapers come with it: silk ribbons, dunes, pixel-art mountains and cities, and anime
+scenes. Each one leads with a colour, so picking a theme picks a wallpaper to match.
 
 ## A quiet boot
 
@@ -127,6 +152,8 @@ hardware/<profile>/   per laptop: profile.conf, install.sh, packages.txt, files/
 config/               ~/.config files: hypr, ghostty, fastfetch
 archpilot/            the AI setup assistant
 branding/             logo, wallpapers, boot splash, os-release
+shell/                Predarch Shell: the rebranded DMS UI, its widgets (overlay/) and build
+docs/screenshots/     the pictures in this README
 tools/                install-to-disk.sh, clone-to-disk.sh, test-vm.sh
 ```
 

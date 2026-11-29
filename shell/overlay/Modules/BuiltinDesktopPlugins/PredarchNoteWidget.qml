@@ -27,10 +27,9 @@ Item {
         }
     }
 
-    PixelPanel {
+    PredarchCard {
         title: "Note"
-        icon: "sticky_note_2"
-        transparency: root.cfg.transparency ?? 0.85
+        transparency: root.cfg.transparency ?? 0.72
 
         Flickable {
             anchors.fill: parent
@@ -44,14 +43,14 @@ Item {
                 color: Theme.surfaceText
                 selectionColor: Theme.primary
                 selectedTextColor: Theme.onPrimary
-                font.family: Theme.monoFontFamily
+                font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeMedium
                 onTextChanged: save.restart()
 
                 StyledText {
                     visible: edit.text === "" && !edit.activeFocus
                     text: "Click to write a note…"
-                    color: Theme.surfaceVariantText
+                    color: Theme.withAlpha(Theme.surfaceText, 0.35)
                     font.pixelSize: Theme.fontSizeMedium
                 }
             }

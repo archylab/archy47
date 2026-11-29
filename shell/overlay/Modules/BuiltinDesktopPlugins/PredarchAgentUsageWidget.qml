@@ -10,9 +10,9 @@ import qs.DCommon.Widgets
 Item {
     id: root
 
-    property real widgetWidth: 320
+    property real widgetWidth: 340
     property real widgetHeight: 300
-    property real defaultWidth: 320
+    property real defaultWidth: 340
     property real defaultHeight: 300
     property real minWidth: 240
     property real minHeight: 160
@@ -59,10 +59,9 @@ Item {
         onTriggered: { root.nowSec = Date.now() / 1000; root.refresh(); }
     }
 
-    PixelPanel {
-        title: "Agents"
-        icon: "smart_toy"
-        transparency: root.cfg.transparency ?? 0.8
+    PredarchCard {
+        title: "Agent limits"
+        transparency: root.cfg.transparency ?? 0.72
 
         StyledText {
             anchors.centerIn: parent
@@ -81,7 +80,7 @@ Item {
             Column {
                 id: list
                 width: parent.width
-                spacing: 12
+                spacing: 16
 
                 Repeater {
                     model: root.agents
@@ -90,12 +89,13 @@ Item {
                         id: agent
                         required property var modelData
                         width: list.width
-                        spacing: 5
+                        spacing: 7
 
                         StyledText {
                             text: agent.modelData.name
                             color: Theme.surfaceText
                             font.pixelSize: Theme.fontSizeMedium
+                            font.weight: Font.Medium
                         }
 
                         StyledText {
@@ -114,13 +114,13 @@ Item {
                                 id: meter
                                 required property var modelData
                                 width: agent.width
-                                spacing: 3
+                                spacing: 5
 
                                 RowLayout {
                                     width: parent.width
                                     StyledText {
                                         text: meter.modelData.label
-                                        color: Theme.surfaceVariantText
+                                        color: Theme.withAlpha(Theme.surfaceText, 0.55)
                                         font.pixelSize: Theme.fontSizeSmall
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
@@ -128,37 +128,25 @@ Item {
                                     StyledText {
                                         visible: !!meter.modelData.resetsAt
                                         text: root.until(meter.modelData.resetsAt)
-                                        color: Theme.surfaceVariantText
+                                        color: Theme.withAlpha(Theme.surfaceText, 0.35)
                                         font.pixelSize: Theme.fontSizeSmall
                                     }
                                     StyledText {
                                         text: Math.round(meter.modelData.percent) + "%"
-                                        color: root.levelColor(meter.modelData.percent)
+                                        color: meter.modelData.percent >= 70 ? root.levelColor(meter.modelData.percent) : Theme.surfaceText
                                         font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Font.Medium
+                                        font.features: { "tnum": 1 }
                                         Layout.preferredWidth: 34
                                         horizontalAlignment: Text.AlignRight
                                     }
                                 }
 
-                                // Same rounded cells as the battery and clock widgets.
-                                Row {
-                                    id: cells
+                                PredarchMeter {
                                     width: parent.width
-                                    height: 6
-                                    spacing: 2
-                                    readonly property int count: 20
-                                    readonly property int lit: Math.ceil(meter.modelData.percent / 100 * count)
-                                    Repeater {
-                                        model: cells.count
-                                        delegate: Rectangle {
-                                            required property int index
-                                            width: (cells.width - cells.spacing * (cells.count - 1)) / cells.count
-                                            height: cells.height
-                                            radius: 2
-                                            color: index < cells.lit ? root.levelColor(meter.modelData.percent)
-                                                                     : Theme.withAlpha(Theme.primary, 0.15)
-                                        }
-                                    }
+                                    height: 4
+                                    value: meter.modelData.percent / 100
+                                    fillColor: root.levelColor(meter.modelData.percent)
                                 }
                             }
                         }

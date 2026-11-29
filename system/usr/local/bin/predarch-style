@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """predarch-style: apply a Predarch Shell look.
 
+    predarch-style elegant   the Predarch look: Inter type, frosted glass panels with a hairline
+                             edge and soft shadows, a floating bar, 18px corners, 1px window
+                             borders, calm motion, the Agents panel in the bar, no dock
     predarch-style pixel     pixel fonts, 12px rounded corners, a clean bar (no nested outlines),
                              the Agents panel in the bar, snappy motion, no dock
     predarch-style default   back to the stock shell look
 
-Outlines use the theme's accent colour, so this works with any `predarch-theme` colour.
+Every preset follows the theme colour, so it works with any `predarch-theme` colour.
 With the shell running, settings apply live (dms ipc); otherwise they're written to
 ~/.config/dms/settings.json for the next start. Window corners and borders follow too.
 """
@@ -42,6 +45,7 @@ PIXEL = {
         "hyprlandLayoutBorderSize": 2,
     },
     "bar": {
+        "attachToScreenEdge": True,
         "squareCorners": True,
         "gothCornersEnabled": False,
         # Soft pills on a borderless bar: no outline around the bar and every widget.
@@ -70,17 +74,89 @@ PIXEL = {
 DEFAULT = {
     "top": {"radiusMode": "scale", "fixedRadius": 16, "fontFamily": "Google Sans Flex",
             "monoFontFamily": "Fira Code", "displayFontFamily": "DM Serif Display", "fontScale": 1.0,
+            "blurEnabled": False, "popupTransparency": 1.0,
             "blurBorderEnabled": False, "blurBorderColor": "outline", "blurBorderOpacity": 0.35,
-            "m3ElevationEnabled": True, "popoutElevationEnabled": True,
-            "notificationPopupShadowEnabled": True, "enableRippleEffects": True,
-            "animationDuration": 250, "hyprlandLayoutRadiusOverride": -1, "hyprlandLayoutBorderSize": -1},
-    "bar": {"squareCorners": True, "widgetStyle": "pills", "widgetOutlineEnabled": False,
-            "borderEnabled": False, "spacing": 4, "widgetPadding": 8},
+            "m3ElevationEnabled": True, "m3ElevationIntensity": 12, "m3ElevationOpacity": 30,
+            "popoutElevationEnabled": True, "modalElevationEnabled": True, "barElevationEnabled": True,
+            "notificationPopupShadowEnabled": True, "modalDarkenBackground": True, "enableRippleEffects": True,
+            "controlCenterTileColorMode": "primary", "buttonColorMode": "primary",
+            "animationDuration": 250, "hyprlandLayoutRadiusOverride": -1, "hyprlandLayoutBorderSize": -1,
+            "hyprlandLayoutGapsOverride": -1, "hyprlandLayoutGapsOutOverride": -1},
+    "bar": {"attachToScreenEdge": False, "squareCorners": False, "gothCornersEnabled": False,
+            "followInterfaceStyle": True, "widgetFollowInterfaceStyle": True,
+            "transparency": 1.0, "widgetTransparency": 1.0, "widgetStyle": "pills",
+            "widgetOutlineEnabled": False, "borderEnabled": False, "shadowIntensity": 0,
+            "spacing": 4, "innerPadding": 2, "widgetPadding": 8},
     "dock": {"enabled": False, "indicatorStyle": "circle", "borderEnabled": False,
              "iconSize": 42, "groupByApp": False},
 }
 
-PRESETS = {"pixel": PIXEL, "default": DEFAULT}
+ELEGANT = {
+    "top": {
+        # One soft radius everywhere: popups, cards, buttons, desktop widgets, windows.
+        "radiusMode": "fixed",
+        "fixedRadius": 18,
+        # Inter for the interface, Inter Display (light) for big numerals, JetBrains Mono for code.
+        "fontFamily": "Inter",
+        "monoFontFamily": "JetBrainsMono Nerd Font",
+        "displayFontFamily": "Inter Display",
+        "fontScale": 1.0,
+        # Frosted glass: panels are slightly see-through over a blurred backdrop, edged with
+        # a neutral hairline (not the accent), lifted by a soft shadow.
+        "blurEnabled": True,
+        "popupTransparency": 0.84,
+        "blurBorderEnabled": True,
+        "blurBorderColor": "outline",
+        "blurBorderOpacity": 0.16,
+        "m3ElevationEnabled": True,
+        "m3ElevationIntensity": 14,
+        "m3ElevationOpacity": 26,
+        "popoutElevationEnabled": True,
+        "modalElevationEnabled": True,
+        "barElevationEnabled": False,
+        "notificationPopupShadowEnabled": True,
+        "modalDarkenBackground": True,
+        "enableRippleEffects": False,
+        "animationDuration": 200,
+        # Toggles and buttons in a deep tint of the accent, not the full-strength colour.
+        "controlCenterTileColorMode": "primaryContainer",
+        "buttonColorMode": "primaryContainer",
+        # Windows: the same 18px corners, a 1px border, airy gaps.
+        "hyprlandLayoutRadiusOverride": 18,
+        "hyprlandLayoutBorderSize": 1,
+        "hyprlandLayoutGapsOverride": 7,
+        "hyprlandLayoutGapsOutOverride": 14,
+    },
+    "bar": {
+        # A floating glass bar: inset from the screen edge, rounded, borderless, and
+        # widgets drawn flat (no pill behind each one) so the bar reads as one surface.
+        "attachToScreenEdge": False,
+        "squareCorners": False,
+        "gothCornersEnabled": False,
+        "followInterfaceStyle": False,        # use the transparencies below, not the popups'
+        "widgetFollowInterfaceStyle": False,
+        "transparency": 0.6,
+        "widgetTransparency": 0,
+        "widgetStyle": "flat",
+        "widgetOutlineEnabled": False,
+        "borderEnabled": False,
+        "shadowIntensity": 0,
+        "spacing": 10,
+        "innerPadding": 4,
+        "widgetPadding": 12,
+    },
+    "bar_add": ["predarchAgents"],
+    "dock": {
+        "enabled": False,
+        "smartAutoHide": True,
+        "indicatorStyle": "circle",
+        "borderEnabled": False,
+        "iconSize": 40,
+        "groupByApp": True,
+    },
+}
+
+PRESETS = {"elegant": ELEGANT, "pixel": PIXEL, "default": DEFAULT}
 
 
 def running():
@@ -91,7 +167,8 @@ def running():
 
 def ipc_set(key, value):
     v = value if isinstance(value, str) else json.dumps(value)
-    r = subprocess.run(["dms", "ipc", "call", "settings", "set", key, v], capture_output=True, text=True, timeout=10)
+    # "--" so negative numbers (-1 = "use the default") aren't read as flags.
+    r = subprocess.run(["dms", "ipc", "call", "--", "settings", "set", key, v], capture_output=True, text=True, timeout=10)
     if "SUCCESS" not in r.stdout:
         sys.exit(f"predarch-style: couldn't set {key}: {r.stdout.strip() or r.stderr.strip()}")
 
@@ -101,6 +178,9 @@ def merged(configs, patch):
 
 
 def apply(preset):
+    # Keys a preset leaves out take the stock value, so switching presets never leaves
+    # part of the previous look behind.
+    preset = {k: ({**DEFAULT[k], **preset[k]} if k in DEFAULT else preset[k]) for k in preset}
     live = running()
     if live:
         # Plain values go through IPC (validated by the shell). Lists (bar and dock
