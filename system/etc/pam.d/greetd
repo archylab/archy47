@@ -1,5 +1,5 @@
 #%PAM-1.0
-# Predarch: greetd login, plus gnome-keyring so the login keyring unlocks with
+# Archy47: greetd login, plus gnome-keyring so the login keyring unlocks with
 # the login password. Both keyring lines are optional: if the module is missing
 # or fails, login still works.
 

@@ -1,6 +1,6 @@
 # Wallpaper prompts (Midjourney)
 
-The eight Predarch wallpapers as Midjourney prompts. Each is led by one colour (its file
+The eight Archy47 wallpapers as Midjourney prompts. Each is led by one colour (its file
 name), so picking it also recolours the desktop.
 
 ## Settings for every image
@@ -24,42 +24,42 @@ Shared ending for every prompt (already included below):
 
 ## Prompts
 
-**predarch-crimson.png**
+**archy47-crimson.png**
 ```
 rooftop at night above a dense neon city in heavy rain, crimson and deep red light, a lone small figure sitting on the ledge seen from behind, glowing skyline and reflections on the wet roof, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-ocean.png**
+**archy47-ocean.png**
 ```
 small seaside town at blue hour, a two-car train running along the coast, calm deep blue sea, first stars, warm window lights, hydrangeas by a stone path, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-forest.png**
+**archy47-forest.png**
 ```
 emerald terraced rice fields in a mountain valley at dawn, layers of mist between green ridges, soft sun low on the horizon, maple leaves in the foreground, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-amber.png**
+**archy47-amber.png**
 ```
 city skyline at golden hour seen from a grassy hill, amber and orange haze, a river catching the sunset, a lone tree silhouette, long soft shadows, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-violet.png**
+**archy47-violet.png**
 ```
 violet aurora over snowy mountain peaks and a frozen lake at night, stars, purple light reflected in cracked ice, vast and quiet, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-rose.png**
+**archy47-rose.png**
 ```
 quiet traditional street at dusk lined with cherry blossom trees, pink petals drifting, glowing lanterns, wet stone path, distant hills, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-indigo.png**
+**archy47-indigo.png**
 ```
 rain-soaked futuristic city street at night, indigo and electric blue reflections on wet pavement, tall distant towers in fog, a single street lamp, empty and moody, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
 
-**predarch-mono.png**
+**archy47-mono.png**
 ```
 minimal monochrome city at night seen from high above, silver and grey tones, a curving coastline and a bridge of lights, low clouds, lots of negative space, anime background art, cinematic lighting, highly detailed, calm composition, subject in the central third, open sky and quiet edges, dark areas for desktop icons and text --ar 16:10 --v 7 --s 250 --no text, letters, words, signs, logo, watermark, signature, UI
 ```
@@ -67,5 +67,5 @@ minimal monochrome city at night seen from high above, silver and grey tones, a 
 ## Adding them
 
 Drop the PNGs into `branding/wallpapers/` with these names (replacing the current ones),
-then re-run `./install.sh`, or copy them to `/usr/share/backgrounds/predarch/`. Check each
+then re-run `./install.sh`, or copy them to `/usr/share/backgrounds/archy47/`. Check each
 one for stray text or logos first; image models sometimes slip them in.

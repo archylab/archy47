@@ -33,7 +33,7 @@ gpu_summary() {
 # Profiles live in hardware/<id>/profile.conf and set:
 #   NAME, STATUS (tested|community|wip), DESCRIPTION, MODELS (DMI product_name values)
 load_profile() {
-  local conf=$PREDARCH_ROOT/hardware/$1/profile.conf
+  local conf=$ARCHY47_ROOT/hardware/$1/profile.conf
   [[ -f $conf ]] || return 1
   NAME="" STATUS="" DESCRIPTION="" MODELS=()
   # shellcheck source=/dev/null
@@ -42,7 +42,7 @@ load_profile() {
 
 profile_ids() {
   local d
-  for d in "$PREDARCH_ROOT"/hardware/*/profile.conf; do
+  for d in "$ARCHY47_ROOT"/hardware/*/profile.conf; do
     d=${d%/profile.conf}; echo "${d##*/}"
   done
 }

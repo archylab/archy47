@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Predarch installer.
+# Archy47 installer.
 #
-# Turns an existing Arch Linux install into Predarch, agentic Linux for gamers and
+# Turns an existing Arch Linux install into Archy47, agentic Linux for gamers and
 # developers: Hyprland (Lua config), DankMaterialShell, archpilot, and the drivers
 # and tuning for supported gaming laptops.
 #
@@ -20,10 +20,10 @@
 #   --yes            don't ask before each step
 set -Eeuo pipefail
 
-PREDARCH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export PREDARCH_ROOT
+ARCHY47_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export ARCHY47_ROOT
 # shellcheck source=lib/common.sh
-source "$PREDARCH_ROOT/lib/common.sh"
+source "$ARCHY47_ROOT/lib/common.sh"
 
 PROFILE=""
 EXTRAS="" EXTRAS_SET=0
@@ -54,14 +54,14 @@ done
 export DRY_RUN ASSUME_YES EXTRAS EXTRAS_SET WITH_AI PROFILE
 
 # shellcheck source=lib/hardware.sh
-source "$PREDARCH_ROOT/lib/hardware.sh"
+source "$ARCHY47_ROOT/lib/hardware.sh"
 
 if [[ $LIST_PROFILES = 1 ]]; then
   list_profiles
   exit 0
 fi
 
-for s in "$PREDARCH_ROOT"/steps/[0-9]*.sh; do
+for s in "$ARCHY47_ROOT"/steps/[0-9]*.sh; do
   # shellcheck source=/dev/null
   source "$s"
 done

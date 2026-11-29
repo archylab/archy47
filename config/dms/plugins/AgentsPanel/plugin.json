@@ -1,9 +1,9 @@
 {
-    "id": "predarchAgents",
+    "id": "archy47Agents",
     "name": "Agents",
     "description": "AI agent plan limits (Claude Code, Codex, Grok) with reset timers, and a button for the agent console",
     "version": "1.0.0",
-    "author": "Predarch",
+    "author": "Archy47",
     "type": "widget",
     "capabilities": ["dankbar-widget"],
     "component": "./AgentsWidget.qml",

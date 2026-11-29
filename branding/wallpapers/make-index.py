@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write index.json: the accent colour of every Predarch wallpaper, so predarch-theme
+"""Write index.json: the accent colour of every Archy47 wallpaper, so archy47-theme
 can give each theme a matching wallpaper without image libraries at runtime.
 
     python3 branding/wallpapers/make-index.py     (needs python-pillow; run after adding wallpapers)
@@ -37,6 +37,12 @@ for f in sorted(here.glob("*.png")) + sorted(here.glob("*.jpg")):
         "colourful": round(colourful, 3),
         "accent": "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255)),
     }
+
+# Archy47's own wallpapers are near-black with one thin red line, too little colour to
+# measure, so they would count as grey. Say what they are: signal red.
+for name in ("archy47-signature.png", "archy47-contract.png", "archy47-pinstripe.png", "archy47-signal.png"):
+    if name in index:
+        index[name].update(hue=352.0, colourful=0.05, accent="#d2142c")
 
 (here / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 print(f"index.json: {len(index)} wallpapers")

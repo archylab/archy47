@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Predarch's pixel-art app icons. Each icon is a 12x12 glyph drawn on a shared 16x16
+"""Archy47's pixel-art app icons. Each icon is a 12x12 glyph drawn on a shared 16x16
 crimson tile, written as crisp SVG (one <rect> per pixel run, no anti-aliasing).
 
 Edit a glyph below, then run:  python3 branding/icons/make-icons.py
-Output: system/usr/share/icons/hicolor/scalable/apps/predarch-*.svg  (and archpilot/archpilot.svg)
+Output: system/usr/share/icons/hicolor/scalable/apps/archy47-*.svg  (and archpilot/archpilot.svg)
 """
 from pathlib import Path
 
@@ -235,7 +235,7 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for name in GLYPHS:
         data = svg(grid(name))
-        (OUT / f"predarch-{name}.svg").write_text(data)
+        (OUT / f"archy47-{name}.svg").write_text(data)
         if name == "archpilot":
             (ROOT / "archpilot/archpilot.svg").write_text(data)
     print(f"{len(GLYPHS)} icons -> {OUT.relative_to(ROOT)}")

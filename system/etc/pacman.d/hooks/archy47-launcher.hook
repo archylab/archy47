@@ -1,0 +1,11 @@
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/share/applications/*.desktop
+
+[Action]
+Description = Tidying the app launcher...
+When = PostTransaction
+Exec = /usr/local/lib/archy47/tidy-launcher

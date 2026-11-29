@@ -135,10 +135,10 @@ DEFAULT_CONFIG = {
 }
 
 def machine_description():
-    """What this machine is, for the assistants' prompt. The Predarch installer writes
-    /etc/predarch/hardware; elsewhere fall back to the firmware's model name."""
+    """What this machine is, for the assistants' prompt. The Archy47 installer writes
+    /etc/archy47/hardware; elsewhere fall back to the firmware's model name."""
     try:
-        text = open("/etc/predarch/hardware").read().strip()
+        text = open("/etc/archy47/hardware").read().strip()
         if text:
             return text
     except OSError:
@@ -152,7 +152,7 @@ def machine_description():
     return " ".join(p for p in parts if p) or "unknown"
 
 
-GUIDE_PATH = Path("/usr/share/predarch/AGENTS.md")
+GUIDE_PATH = Path("/usr/share/archy47/AGENTS.md")
 
 RULES_SYSTEM = """Ground rules:
 - You may change anything on this machine: dotfiles, themes, packages, services, /etc.
@@ -175,7 +175,7 @@ FALLBACK_GUIDE = """Desktop facts:
 - Hyprland with a Lua config: ~/.config/hypr/hyprland.lua loads ~/.config/hypr/user/*.lua. Read ~/.config/hypr/AGENTS.md
   before editing it. Never edit ~/.config/hypr/dms/*.lua (DankMaterialShell writes those).
 - DankMaterialShell (`dms`) is the bar, launcher and notifications; settings in ~/.config/dms/settings.json.
-- Colours for everything: `predarch-theme <preset|#hex|wallpaper|dark|light>`.
+- Colours for everything: `archy47-theme <preset|#hex|wallpaper|dark|light>`.
 - After editing Hyprland config run `hyprctl reload` then `hyprctl configerrors` and fix what it reports."""
 
 
@@ -185,7 +185,7 @@ def build_preamble(cfg):
     except OSError:
         guide = FALLBACK_GUIDE
     rules = RULES_SANDBOX if cfg.get("access") == "sandbox" else RULES_SYSTEM
-    return (f"You are helping {os.environ.get('USER', 'the user')} with their Predarch (Arch Linux) desktop. "
+    return (f"You are helping {os.environ.get('USER', 'the user')} with their Archy47 (Arch Linux) desktop. "
             f"You were opened from \"archpilot\", a chat window. Machine: {machine_description()}.\n\n"
             f"{rules}\n\n{guide}\n\n"
             "Way of working: make the smallest change that does what was asked, keep the existing structure and "
@@ -230,7 +230,7 @@ THEME_KEYS = ("primary", "on_primary", "primary_container", "on_primary_containe
 
 
 def current_theme():
-    """The desktop's colours (DankMaterialShell, set by predarch-theme), so the UI matches."""
+    """The desktop's colours (DankMaterialShell, set by archy47-theme), so the UI matches."""
     try:
         d = json.loads(DMS_COLORS.read_text())
         c = d.get("colors") or {}

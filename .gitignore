@@ -23,6 +23,6 @@ config/hypr/user/local.lua
 *.bak*
 *.log
 *.orig
-*.pre-predarch
+*.pre-archy47
 __pycache__/
 *.pyc

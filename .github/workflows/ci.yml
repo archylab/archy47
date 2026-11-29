@@ -17,11 +17,11 @@ jobs:
           shellcheck --version
           shellcheck -x -s bash install.sh lib/*.sh steps/*.sh hardware/*/install.sh \
             hardware/*/profile.conf tools/*.sh archpilot/install.sh
-          python3 -m py_compile system/usr/local/bin/predarch-theme archpilot/archpilot.py \
+          python3 -m py_compile system/usr/local/bin/archy47-theme archpilot/archpilot.py \
             branding/logo/generate.py
           shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
-            system/usr/local/bin/predarch-screenshot system/usr/local/bin/predarch-session \
-            system/usr/local/lib/predarch/tidy-launcher get.sh \
+            system/usr/local/bin/archy47-screenshot system/usr/local/bin/archy47-session \
+            system/usr/local/lib/archy47/tidy-launcher get.sh \
             hardware/*/files/usr/local/sbin/* config/hypr/check.sh .githooks/pre-commit
 
   secrets:
@@ -44,6 +44,6 @@ jobs:
         run: |
           pacman -Sy --noconfirm --needed sudo rsync curl git systemd
           useradd -m tester
-          cp -r . /home/tester/predarch && chown -R tester: /home/tester/predarch
+          cp -r . /home/tester/archy47 && chown -R tester: /home/tester/archy47
           mkdir -p /run/systemd/system
-          su tester -c 'cd ~/predarch && ./install.sh --dry-run --list-profiles && ./install.sh --dry-run --yes'
+          su tester -c 'cd ~/archy47 && ./install.sh --dry-run --list-profiles && ./install.sh --dry-run --yes'

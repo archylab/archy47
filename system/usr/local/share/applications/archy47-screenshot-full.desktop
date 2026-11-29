@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot: Fullscreen
+Comment=Capture the whole screen; copied to the clipboard and saved to Pictures
+Exec=env ARCHY47_SHOT_DELAY=0.4 /usr/local/bin/archy47-screenshot full
+Icon=applets-screenshooter
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;screen;print;

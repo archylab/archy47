@@ -1,8 +1,8 @@
 #!/bin/sh
-# Re-apply Predarch's /etc/os-release. Run by a pacman hook, because the
+# Re-apply Archy47's /etc/os-release. Run by a pacman hook, because the
 # `filesystem` package resets /etc/os-release to Arch's on every update.
 # Arch's own copy stays untouched at /usr/lib/os-release.
-src=/usr/share/predarch/os-release
+src=/usr/share/archy47/os-release
 [ -f "$src" ] || exit 0
 cmp -s "$src" /etc/os-release 2>/dev/null && exit 0
 rm -f /etc/os-release

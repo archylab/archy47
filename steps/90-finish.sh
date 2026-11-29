@@ -8,7 +8,7 @@ finish() {
     return 0
   fi
   log "finished in ${took}s"
-  printf '\n  %s%sPredarch is ready.%s %sInstalled in %dm %ds.%s\n\n' "$C_ACC" "$C_B" "$C_OFF" "$C_DIM" "$((took / 60))" "$((took % 60))" "$C_OFF"
+  printf '\n  %s%sArchy47 is ready.%s %sInstalled in %dm %ds.%s\n\n' "$C_ACC" "$C_B" "$C_OFF" "$C_DIM" "$((took / 60))" "$((took % 60))" "$C_OFF"
   printf '  %sSuper+Space%s    apps, Theme, Screenshot\n' "$C_B" "$C_OFF"
   printf '  %sSuper+A%s        AI agents: Claude, Codex, Antigravity, Grok side by side\n' "$C_B" "$C_OFF"
   printf '  %sSuper+Shift+A%s  archpilot: change anything by chatting\n' "$C_B" "$C_OFF"
@@ -18,7 +18,7 @@ finish() {
   printf '  %sInstall log: %s%s\n\n' "$C_DIM" "$LOG" "$C_OFF"
   if [[ ${ASSUME_YES:-0} != 1 && -t 0 ]]; then
     local ans
-    prompt ans "Restart now to start Predarch? [Y/n]"
+    prompt ans "Restart now to start Archy47? [Y/n]"
     [[ $ans =~ ^[Nn] ]] || systemctl reboot
   fi
 }

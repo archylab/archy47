@@ -1,0 +1,82 @@
+#!/bin/sh
+# Keep the app launcher clean: friendly names, and helper/test entries hidden.
+# Writes overrides to /usr/local/share/applications, which comes before
+# /usr/share/applications, so the original files stay untouched. Hidden entries
+# keep their file associations (NoDisplay, not Hidden). Re-run by a pacman hook
+# whenever an app's launcher file changes.
+set -eu
+SRC=/usr/share/applications
+DST=/usr/local/share/applications
+mkdir -p "$DST"
+
+# file|New Name[|Description[|Icon]]  (description and icon optional)
+RENAME="
+dev.duxlabs.shell.desktop|Archy47 Shell|The Archy47 desktop: bar, launcher, notifications and lock screen|archy47-shell
+dev.duxlabs.shell.notepad.desktop|Notepad|Quick notes and text files|archy47-notepad
+dms-open.desktop|Open With|Choose an app to open links and files|archy47-open-with
+com.system76.CosmicFiles.desktop|File Manager|Browse and organise your files|archy47-files
+com.mitchellh.ghostty.desktop|Terminal||archy47-terminal
+org.gnome.Geary.desktop|Email||archy47-email
+mpv.desktop|Video Player||archy47-video
+imv.desktop|Image Viewer||archy47-images
+org.gnome.Evince.desktop|Document Viewer||archy47-documents
+org.gnome.Calculator.desktop|Calculator||archy47-calculator
+"
+
+# Opened from other apps, or not useful on a Wayland desktop.
+HIDE="
+thunar.desktop
+thunar-bulk-rename.desktop
+thunar-settings.desktop
+xfce4-about.desktop
+qv4l2.desktop
+qvidcap.desktop
+nvidia-settings.desktop
+org.gnome.FileRoller.desktop
+btop.desktop
+imv-dir.desktop
+nvim.desktop
+nm-connection-editor.desktop
+avahi-discover.desktop
+bssh.desktop
+bvnc.desktop
+lstopo.desktop
+jconsole-java-openjdk.desktop
+jshell-java-openjdk.desktop
+"
+
+marker="X-Archy47-Override=true"
+
+echo "$RENAME" | while IFS='|' read -r f name comment icon; do
+  [ -n "$f" ] || continue
+  if [ -f "$SRC/$f" ]; then
+    # Drop translated names so every language shows the new one. A new description or
+    # icon replaces the app's own (so no upstream branding, e.g. "for the COSMIC desktop").
+    set -- -e '/^Name\[/d' -e '/^GenericName\[/d' -e "0,/^Name=/s|^Name=.*|Name=$name|"
+    [ -n "$comment" ] && set -- "$@" -e '/^Comment/d' -e "0,/^Name=/{/^Name=/a Comment=$comment" -e "}"
+    [ -n "$icon" ] && set -- "$@" -e "0,/^Icon=/s|^Icon=.*|Icon=$icon|"
+    set -- "$@" -e '/^Categories=/s/COSMIC;//'
+    sed "$@" -e "/^\[Desktop Entry\]/a $marker" "$SRC/$f" > "$DST/$f.tmp"
+    mv "$DST/$f.tmp" "$DST/$f"
+  else
+    rm -f "$DST/$f"
+  fi
+done
+
+echo "$HIDE" | while read -r f; do
+  [ -n "$f" ] || continue
+  if [ -f "$SRC/$f" ]; then
+    sed -e '/^NoDisplay=/d' -e "/^\[Desktop Entry\]/a NoDisplay=true\n$marker" "$SRC/$f" > "$DST/$f.tmp"
+    mv "$DST/$f.tmp" "$DST/$f"
+  else
+    rm -f "$DST/$f"
+  fi
+done
+
+# Overrides for apps that were uninstalled.
+for f in "$DST"/*.desktop; do
+  [ -f "$f" ] || continue
+  grep -q "^$marker" "$f" || continue
+  [ -f "$SRC/${f##*/}" ] || rm -f "$f"
+done
+command -v update-desktop-database >/dev/null && update-desktop-database -q "$DST" || true

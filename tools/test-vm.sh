@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test Predarch in a throwaway QEMU/KVM virtual machine.
+# Test Archy47 in a throwaway QEMU/KVM virtual machine.
 #
 #   tools/test-vm.sh install   fresh Arch VM, copy this repo in, run ./install.sh
 #   tools/test-vm.sh gui       boot the VM with a window (after install)
@@ -12,19 +12,19 @@
 # checksum-verified, as a read-only base; the VM writes to its own overlay disk.
 set -Eeuo pipefail
 
-PREDARCH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ARCHY47_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=lib/common.sh
-source "$PREDARCH_ROOT/lib/common.sh"
+source "$ARCHY47_ROOT/lib/common.sh"
 
-VM_DIR=${PREDARCH_VM_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/predarch-vm}
+VM_DIR=${ARCHY47_VM_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/archy47-vm}
 IMAGE_URL=https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2
 BASE=$VM_DIR/arch-cloudimg.qcow2
-DISK=$VM_DIR/predarch-test.qcow2
+DISK=$VM_DIR/archy47-test.qcow2
 VARS=$VM_DIR/efivars.fd
 KEY=$VM_DIR/id_ed25519
 PIDFILE=$VM_DIR/qemu.pid
-SSH_PORT=${PREDARCH_VM_SSH_PORT:-2222}
-SEED_PORT=${PREDARCH_VM_SEED_PORT:-8517}
+SSH_PORT=${ARCHY47_VM_SSH_PORT:-2222}
+SEED_PORT=${ARCHY47_VM_SEED_PORT:-8517}
 RAM=${RAM:-6G}
 CPUS=${CPUS:-6}
 OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd
@@ -32,7 +32,7 @@ OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
 
 ssh_vm() {
   ssh -q -i "$KEY" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o ConnectTimeout=5 -o LogLevel=ERROR predarch@127.0.0.1 "$@"
+    -o ConnectTimeout=5 -o LogLevel=ERROR archy47@127.0.0.1 "$@"
 }
 
 need() {
@@ -56,22 +56,22 @@ fetch_image() {
   fi
 }
 
-# cloud-init seed: a sudo user that logs in with a throwaway key (password: predarch).
+# cloud-init seed: a sudo user that logs in with a throwaway key (password: archy47).
 write_seed() {
   local seed=$VM_DIR/seed
   mkdir -p "$seed"
-  [[ -f $KEY ]] || ssh-keygen -q -t ed25519 -N '' -C predarch-test-vm -f "$KEY"
-  printf 'instance-id: predarch-test\nlocal-hostname: predarch-vm\n' > "$seed/meta-data"
+  [[ -f $KEY ]] || ssh-keygen -q -t ed25519 -N '' -C archy47-test-vm -f "$KEY"
+  printf 'instance-id: archy47-test\nlocal-hostname: archy47-vm\n' > "$seed/meta-data"
   cat > "$seed/user-data" <<EOF
 #cloud-config
 users:
-  - name: predarch
-    gecos: Predarch Tester
+  - name: archy47
+    gecos: Archy47 Tester
     groups: [wheel]
     sudo: "ALL=(ALL) NOPASSWD:ALL"
     shell: /bin/bash
     lock_passwd: false
-    plain_text_passwd: predarch
+    plain_text_passwd: archy47
     ssh_authorized_keys:
       - $(<"$KEY.pub")
 growpart: {mode: auto, devices: ["/"]}
@@ -97,7 +97,7 @@ start_vm() {
     args+=(-device virtio-vga-gl -display "gtk,gl=on,grab-on-hover=off")
   fi
 
-  qemu-system-x86_64 -name Predarch-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
+  qemu-system-x86_64 -name Archy47-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$VARS" \
     -drive file="$DISK",format=qcow2,if=none,id=hd0,discard=unmap -device virtio-blk-pci,drive=hd0,bootindex=0 \
@@ -135,12 +135,12 @@ cmd_install() {
   start_vm headless
 
   step "Copying the repo into the VM"
-  tar -C "$PREDARCH_ROOT" --exclude=.git -czf - . | ssh_vm 'rm -rf ~/predarch && mkdir ~/predarch && tar -xzf - -C ~/predarch'
+  tar -C "$ARCHY47_ROOT" --exclude=.git -czf - . | ssh_vm 'rm -rf ~/archy47 && mkdir ~/archy47 && tar -xzf - -C ~/archy47'
 
   step "Running the installer in the VM"
   local start=$SECONDS
   local status=0
-  ssh_vm -t "cd ~/predarch && PREDARCH_GIT_NAME='Predarch Tester' PREDARCH_GIT_EMAIL=tester@example.com ./install.sh --yes ${PREDARCH_INSTALL_ARGS:-}" \
+  ssh_vm -t "cd ~/archy47 && ARCHY47_GIT_NAME='Archy47 Tester' ARCHY47_GIT_EMAIL=tester@example.com ./install.sh --yes ${ARCHY47_INSTALL_ARGS:-}" \
     | tee "$VM_DIR/install.log" || status=${PIPESTATUS[0]}
   info "installer finished in $((SECONDS - start))s with status $status (log: $VM_DIR/install.log)"
   stop_vm
@@ -155,7 +155,7 @@ cmd_frames() {
   running && die "the VM is already running (tools/test-vm.sh stop)"
   local out=$VM_DIR/frames mon=$VM_DIR/monitor.sock secs=${FRAME_SECONDS:-45}
   rm -rf "$out"; mkdir -p "$out"
-  qemu-system-x86_64 -name Predarch-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
+  qemu-system-x86_64 -name Archy47-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
     -drive file="$DISK",format=qcow2,if=none,id=hd0 -device virtio-blk-pci,drive=hd0,bootindex=0 \
     -device virtio-vga -display none \

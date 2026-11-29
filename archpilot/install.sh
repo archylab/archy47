@@ -38,7 +38,7 @@ hypr="$DEST_HOME/.config/hypr"
 if [ -f "$hypr/hyprland.lua" ]; then
   local_lua="$hypr/user/local.lua"
   mkdir -p "$hypr/user"
-  # Older installs bound archpilot to Super+A; Predarch's agent surface uses that now.
+  # Older installs bound archpilot to Super+A; Archy47's agent surface uses that now.
   if grep -qs 'pcall(hl.bind, "SUPER + A", .*archpilot' "$local_lua" && grep -qsE 'M\("A"\)' "$hypr/user/binds.lua"; then
     sed -i 's/pcall(hl.bind, "SUPER + A", \(.*archpilot\)/pcall(hl.bind, "SUPER + SHIFT + A", \1/' "$local_lua"
     key="SUPER + SHIFT + A"

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# A clean boot: no menu, no scrolling text, the Predarch splash, then the login screen.
+# A clean boot: no menu, no scrolling text, the Archy47 splash, then the login screen.
 # Works with systemd-boot and GRUB. Hold Space (systemd-boot) or Esc (GRUB) at power-on
 # for the menu; the recovery entry stays verbose for when something's wrong.
 
@@ -99,22 +99,22 @@ quiet_grub() {
 
 install_boot() {
   step "Boot"
-  install_root_file system/etc/sysctl.d/20-predarch-quiet-console.conf /etc/sysctl.d/20-predarch-quiet-console.conf
+  install_root_file system/etc/sysctl.d/20-archy47-quiet-console.conf /etc/sysctl.d/20-archy47-quiet-console.conf
   local f
-  for f in predarch.plymouth predarch.script logo.png dot.png; do
-    install_root_file "branding/plymouth/predarch/$f" "/usr/share/plymouth/themes/predarch/$f"
+  for f in archy47.plymouth archy47.script logo.png dot.png; do
+    install_root_file "branding/plymouth/archy47/$f" "/usr/share/plymouth/themes/archy47/$f"
   done
 
   if [[ $DRY_RUN = 1 ]]; then
-    info "[dry-run] would add the plymouth hook, set the Predarch splash, add"
+    info "[dry-run] would add the plymouth hook, set the Archy47 splash, add"
     info "[dry-run] ${QUIET_PARAMS[*]} and hide the boot menu ($BOOTLOADER)"
     return 0
   fi
 
   local rebuild=0
   add_plymouth_hook && rebuild=1
-  if [[ $(plymouth-set-default-theme 2>/dev/null) != predarch ]]; then
-    as_root plymouth-set-default-theme predarch
+  if [[ $(plymouth-set-default-theme 2>/dev/null) != archy47 ]]; then
+    as_root plymouth-set-default-theme archy47
     rebuild=1
   fi
   case $BOOTLOADER in
@@ -123,5 +123,5 @@ install_boot() {
     *)            warn "unknown boot loader: add '${QUIET_PARAMS[*]}' to your kernel command line" ;;
   esac
   ((rebuild)) && as_root mkinitcpio -P
-  ok "Predarch splash, silent start"
+  ok "Archy47 splash, silent start"
 }

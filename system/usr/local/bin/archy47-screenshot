@@ -1,0 +1,23 @@
+#!/bin/sh
+# archy47-screenshot area|full
+# Copies the shot to the clipboard and saves it to ~/Pictures/Screenshots.
+set -u
+mode=${1:-area}
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+mkdir -p "$dir"
+file="$dir/Screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"
+
+case $mode in
+  area)
+    geom=$(slurp -d) || exit 0          # Esc cancels quietly
+    grim -g "$geom" "$file" || exit 1 ;;
+  full)
+    # From the launcher: let its window close first.
+    [ -n "${ARCHY47_SHOT_DELAY:-}" ] && sleep "$ARCHY47_SHOT_DELAY"
+    grim "$file" || exit 1 ;;
+  *)
+    echo "usage: archy47-screenshot area|full" >&2; exit 2 ;;
+esac
+
+wl-copy --type image/png < "$file"
+notify-send -a Screenshot -i "$file" "Screenshot saved" "Copied to the clipboard. Saved in Pictures/Screenshots."

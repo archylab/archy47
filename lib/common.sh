@@ -1,15 +1,15 @@
-# Shared helpers for the Predarch installer. Sourced, not executed.
+# Shared helpers for the Archy47 installer. Sourced, not executed.
 # shellcheck shell=bash
 #
 # Output: each stage is one line on screen (a spinner, then a check mark and a short
 # summary). Everything the commands print goes to $LOG, which is shown only if
 # something fails. --dry-run (or VERBOSE=1) prints every step instead.
 
-PREDARCH_ROOT=${PREDARCH_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ARCHY47_ROOT=${ARCHY47_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 DRY_RUN=${DRY_RUN:-0}
-PREDARCH_URL=${PREDARCH_URL:-https://github.com/krnblds/predarch}
-LOG_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/predarch
-LOG=${PREDARCH_LOG:-$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log}
+ARCHY47_URL=${ARCHY47_URL:-https://github.com/krnblds/archy47}
+LOG_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/archy47
+LOG=${ARCHY47_LOG:-$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log}
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 
 FANCY=0
@@ -112,7 +112,7 @@ warn() {
 die() {
   log "ERROR $*"
   spin_stop
-  printf '\n  %s✗%s  %s%s%s\n     %s\n' "$C_ERR" "$C_OFF" "$C_B" "${STEP_TITLE:-Predarch}" "$C_OFF" "$*" >&2
+  printf '\n  %s✗%s  %s%s%s\n     %s\n' "$C_ERR" "$C_OFF" "$C_B" "${STEP_TITLE:-Archy47}" "$C_OFF" "$*" >&2
   if [[ -s $LOG ]] && ! verbose; then
     printf '\n%s' "$C_DIM" >&2
     tail -n 15 "$LOG" | sed 's/^/     /' >&2
@@ -162,7 +162,7 @@ as_root() {
 # Install one file from the repo to an absolute path, as root, with a mode.
 #   install_root_file system/usr/local/bin/hypr-session /usr/local/bin/hypr-session 755
 install_root_file() {
-  local src=$PREDARCH_ROOT/$1 dest=$2 mode=${3:-644}
+  local src=$ARCHY47_ROOT/$1 dest=$2 mode=${3:-644}
   [[ -f $src ]] || die "missing repo file: $1"
   as_root install -Dm"$mode" "$src" "$dest"
 }
@@ -183,7 +183,7 @@ write_root_file() {
 
 # Print the package names in a list file (comments and blank lines dropped).
 read_pkg_list() {
-  local f=$PREDARCH_ROOT/packages/$1.txt
+  local f=$ARCHY47_ROOT/packages/$1.txt
   [[ -f $f ]] || die "no package list: packages/$1.txt"
   sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$f"
 }
@@ -194,13 +194,13 @@ dmi() { cat "/sys/class/dmi/id/$1" 2>/dev/null || true; }
 
 banner() {
   local version
-  version=$(<"$PREDARCH_ROOT/VERSION")
+  version=$(<"$ARCHY47_ROOT/VERSION")
   printf '\n'
-  if ((FANCY)) && [[ -f $PREDARCH_ROOT/branding/logo/logo.ansi ]]; then
-    sed 's/^/     /' "$PREDARCH_ROOT/branding/logo/logo.ansi"
-    printf '\n     %sPREDARCH%s %sv%s%s\n' "$C_B" "$C_OFF" "$C_DIM" "$version" "$C_OFF"
+  if ((FANCY)) && [[ -f $ARCHY47_ROOT/branding/logo/logo.ansi ]]; then
+    sed 's/^/     /' "$ARCHY47_ROOT/branding/logo/logo.ansi"
+    printf '\n     %sARCHY47%s %sv%s%s\n' "$C_B" "$C_OFF" "$C_DIM" "$version" "$C_OFF"
     printf '     %sAgentic Linux, for gamers and developers%s\n\n' "$C_DIM" "$C_OFF"
   else
-    printf 'Predarch v%s: Agentic Linux, for gamers and developers\n\n' "$version"
+    printf 'Archy47 v%s: Agentic Linux, for gamers and developers\n\n' "$version"
   fi
 }

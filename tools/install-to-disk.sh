@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Clean-install Predarch onto another disk, carrying your data over from this system.
+# Clean-install Archy47 onto another disk, carrying your data over from this system.
 #
-# Typical use: you run Linux from a USB SSD and want a fresh Predarch on the laptop's
+# Typical use: you run Linux from a USB SSD and want a fresh Archy47 on the laptop's
 # internal drive, with your files, keys and logins. Run it from the system you have now:
 #
 #   sudo tools/install-to-disk.sh /dev/nvme0n1
@@ -10,17 +10,17 @@
 # 2. Installs a minimal Arch: your user (same password), locale, keyboard, time zone,
 #    saved Wi-Fi networks, systemd-boot.
 # 3. Copies your home data (CARRY below): keys, git and app logins, projects, documents.
-# 4. On first login the Predarch installer starts by itself, then offers a restart.
+# 4. On first login the Archy47 installer starts by itself, then offers a restart.
 #
 # The running system is not changed. Needs UEFI.
 set -Eeuo pipefail
 
-PREDARCH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ARCHY47_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=lib/common.sh
-source "$PREDARCH_ROOT/lib/common.sh"
+source "$ARCHY47_ROOT/lib/common.sh"
 
 DISK=${1:-}
-MNT=/mnt/predarch-install
+MNT=/mnt/archy47-install
 USER_NAME=${SUDO_USER:-}
 # Home paths to carry over, relative to the home folder. Missing ones are skipped.
 CARRY=(
@@ -61,7 +61,7 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK" | sed 's/^/     /'
 printf '\n'
 confirmed=0
 for _ in 1 2 3; do
-  prompt ans "Type ${C_B}${DISK##*/}${C_OFF} and press Enter to erase it and install Predarch:"
+  prompt ans "Type ${C_B}${DISK##*/}${C_OFF} and press Enter to erase it and install Archy47:"
   ans=${ans//[[:space:]]/}; ans=${ans#/dev/}
   if [[ $ans = "${DISK##*/}" ]]; then confirmed=1; break; fi
   [[ -z $ans ]] && printf '     Nothing typed.\n' || printf '     "%s" is not %s.\n' "$ans" "${DISK##*/}"
@@ -74,12 +74,12 @@ grep -q "^$DISK" <<<"$(findmnt -rno SOURCE)" && die "a partition of $DISK is sti
 run pacman -S --needed --noconfirm arch-install-scripts gptfdisk dosfstools e2fsprogs
 run wipefs -af "$DISK"
 run sgdisk --zap-all "$DISK"
-run sgdisk -n1:0:+1G -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:predarch "$DISK"
+run sgdisk -n1:0:+1G -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:archy47 "$DISK"
 run partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 ESP=${parts[0]} ROOT=${parts[1]}
-run mkfs.fat -F32 -n PREDARCHEFI "$ESP"
-run mkfs.ext4 -F -L predarch "$ROOT"
+run mkfs.fat -F32 -n ARCHY47EFI "$ESP"
+run mkfs.ext4 -F -L archy47 "$ROOT"
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
 mkdir -p "$MNT/boot"
@@ -98,8 +98,8 @@ for f in /etc/locale.gen /etc/locale.conf /etc/vconsole.conf /etc/pacman.d/mirro
   [[ -f $f ]] && cp -a "$f" "$MNT$f"
 done
 ln -sf "$(readlink /etc/localtime)" "$MNT/etc/localtime"
-echo predarch > "$MNT/etc/hostname"
-printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 predarch.localdomain predarch\n' > "$MNT/etc/hosts"
+echo archy47 > "$MNT/etc/hostname"
+printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 archy47.localdomain archy47\n' > "$MNT/etc/hosts"
 run arch-chroot "$MNT" locale-gen
 # pacstrap's keyring setup leaves gpg-agent running inside the new system; stop it so
 # the disk can be unmounted at the end.
@@ -126,16 +126,16 @@ run arch-chroot "$MNT" bootctl install
 root_uuid=$(blkid -s UUID -o value "$ROOT")
 initrd_ucode=""
 [[ ${#ucode[@]} -gt 0 ]] && initrd_ucode="initrd  /${ucode[0]}.img"
-printf 'default predarch.conf\ntimeout 0\nconsole-mode max\neditor no\n' > "$MNT/boot/loader/loader.conf"
-cat > "$MNT/boot/loader/entries/predarch.conf" <<EOF
-title   Predarch
+printf 'default archy47.conf\ntimeout 0\nconsole-mode max\neditor no\n' > "$MNT/boot/loader/loader.conf"
+cat > "$MNT/boot/loader/entries/archy47.conf" <<EOF
+title   Archy47
 linux   /vmlinuz-linux
 ${initrd_ucode}
 initrd  /initramfs-linux.img
 options root=UUID=$root_uuid rw quiet loglevel=3
 EOF
-cat > "$MNT/boot/loader/entries/predarch-recovery.conf" <<EOF
-title   Predarch (recovery)
+cat > "$MNT/boot/loader/entries/archy47-recovery.conf" <<EOF
+title   Archy47 (recovery)
 linux   /vmlinuz-linux
 ${initrd_ucode}
 initrd  /initramfs-linux-fallback.img
@@ -163,27 +163,27 @@ chown -R "$USER_UID:$(id -g "$USER_NAME")" "$home"
 ok "$n items, $((total / 1024 ** 3)) GiB"
 
 step "First login"
-repo=$home/Developer/predarch
+repo=$home/Developer/archy47
 if [[ ! -x $repo/install.sh ]]; then
-  run rsync -a --exclude=.git "$PREDARCH_ROOT/" "$repo/"
+  run rsync -a --exclude=.git "$ARCHY47_ROOT/" "$repo/"
   chown -R "$USER_UID:$(id -g "$USER_NAME")" "$repo"
 fi
-# Start the Predarch installer the first time you log in on the new system.
+# Start the Archy47 installer the first time you log in on the new system.
 cat >> "$home/.bash_profile" <<'EOF'
 
-# Predarch first boot: run the installer once (added by tools/install-to-disk.sh).
+# Archy47 first boot: run the installer once (added by tools/install-to-disk.sh).
 # The marker stays until the installer succeeds, so a failed run is retried next login.
-if [[ -f ~/.predarch-first-boot && $(tty) == /dev/tty1 ]]; then
-  if ~/Developer/predarch/install.sh; then
-    rm -f ~/.predarch-first-boot
+if [[ -f ~/.archy47-first-boot && $(tty) == /dev/tty1 ]]; then
+  if ~/Developer/archy47/install.sh; then
+    rm -f ~/.archy47-first-boot
   else
-    echo "Predarch install didn't finish. Log out and back in to retry, or run ~/Developer/predarch/install.sh"
+    echo "Archy47 install didn't finish. Log out and back in to retry, or run ~/Developer/archy47/install.sh"
   fi
 fi
 EOF
-touch "$home/.predarch-first-boot"
-chown "$USER_UID:$(id -g "$USER_NAME")" "$home/.bash_profile" "$home/.predarch-first-boot"
-ok "the Predarch installer starts when you log in"
+touch "$home/.archy47-first-boot"
+chown "$USER_UID:$(id -g "$USER_NAME")" "$home/.bash_profile" "$home/.archy47-first-boot"
+ok "the Archy47 installer starts when you log in"
 
 sync
 if ! umount -R "$MNT" 2>/dev/null; then
@@ -194,4 +194,4 @@ if ! umount -R "$MNT" 2>/dev/null; then
 fi
 trap - EXIT
 printf '\n  %s%sDone.%s Restart and boot from %s (pick it in the firmware boot menu if needed).\n' "$C_ACC" "$C_B" "$C_OFF" "$DISK"
-printf '  Log in as %s with your usual password; Predarch then installs itself (about 3 minutes).\n\n' "$USER_NAME"
+printf '  Log in as %s with your usual password; Archy47 then installs itself (about 3 minutes).\n\n' "$USER_NAME"

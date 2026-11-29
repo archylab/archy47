@@ -1,13 +1,13 @@
 # shellcheck shell=bash
 # Predator Triton 500 SE (PT516-51s): fan control, thermal profiles and the Turbo key.
-#   * linuwu_sense driver (fans, RGB, thermal profiles, Turbo key), Predarch-patched, via DKMS
+#   * linuwu_sense driver (fans, RGB, thermal profiles, Turbo key), Archy47-patched, via DKMS
 #   * predator-power: CPU power limits that follow the power mode, plus a fan boost when hot
 
 LINUWU_REPO=https://github.com/0x7375646F/Linuwu-Sense.git
 LINUWU_COMMIT=df84ac7a020efebd4cd1097e73940d93eb959093
-LINUWU_VERSION=predarch-${LINUWU_COMMIT:0:7}
+LINUWU_VERSION=archy47-${LINUWU_COMMIT:0:7}
 
-profile_dir() { echo "$PREDARCH_ROOT/hardware/predator-triton-500se"; }
+profile_dir() { echo "$ARCHY47_ROOT/hardware/predator-triton-500se"; }
 
 # Build the patched source into a temp dir and print its path.
 linuwu_build_source() {
@@ -77,8 +77,8 @@ profile_install() {
   info "Module options, acer_wmi blacklist, load at boot"
   # Older names for the same settings (earlier Predator installer).
   as_root rm -f /etc/modprobe.d/blacklist-acer_wmi.conf /etc/modprobe.d/linuwu_sense.conf
-  as_root install -Dm644 "$files/etc/modprobe.d/predarch-acer-wmi.conf"     /etc/modprobe.d/predarch-acer-wmi.conf
-  as_root install -Dm644 "$files/etc/modprobe.d/predarch-linuwu-sense.conf" /etc/modprobe.d/predarch-linuwu-sense.conf
+  as_root install -Dm644 "$files/etc/modprobe.d/archy47-acer-wmi.conf"     /etc/modprobe.d/archy47-acer-wmi.conf
+  as_root install -Dm644 "$files/etc/modprobe.d/archy47-linuwu-sense.conf" /etc/modprobe.d/archy47-linuwu-sense.conf
   as_root install -Dm644 "$files/etc/modules-load.d/linuwu_sense.conf"      /etc/modules-load.d/linuwu_sense.conf
   as_root install -Dm644 "$files/etc/systemd/system/linuwu_sense.service"   /etc/systemd/system/linuwu_sense.service
 
@@ -91,7 +91,7 @@ profile_install() {
 
   if [[ ! -d /opt/damx ]]; then
     info "Optional: DAMX gives a graphical app for fans, RGB and power modes."
-    info "RGB and power modes. Predarch doesn't bundle it; its runtime libraries are installed."
+    info "RGB and power modes. Archy47 doesn't bundle it; its runtime libraries are installed."
   fi
   ok "fans, thermal profiles, Turbo key, power limits"
 }

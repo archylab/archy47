@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # System-wide setup: session launcher, greeter, zram, GPU, services.
 
-# Back up a root-owned file once before Predarch replaces it.
+# Back up a root-owned file once before Archy47 replaces it.
 backup_root_file() {
   local f=$1
-  [[ -f $f && ! -f $f.pre-predarch ]] || return 0
-  as_root cp -a "$f" "$f.pre-predarch"
-  [[ $DRY_RUN = 1 ]] || info "backed up $f -> $f.pre-predarch"
+  [[ -f $f && ! -f $f.pre-archy47 ]] || return 0
+  as_root cp -a "$f" "$f.pre-archy47"
+  [[ $DRY_RUN = 1 ]] || info "backed up $f -> $f.pre-archy47"
 }
 
 write_gpu_rules() {
@@ -17,15 +17,15 @@ write_gpu_rules() {
 
   # Only hybrid machines need the links (see hypr-session).
   if [[ -z $igpu || -z $dgpu ]]; then
-    as_root rm -f /etc/udev/rules.d/61-predarch-gpu.rules
+    as_root rm -f /etc/udev/rules.d/61-archy47-gpu.rules
     return 0
   fi
   info "Hybrid graphics: iGPU $igpu renders, NVIDIA $dgpu for its outputs and prime-run"
-  write_root_file /etc/udev/rules.d/61-predarch-gpu.rules <<EOF
-# Written by the Predarch installer from this machine's PCI addresses.
+  write_root_file /etc/udev/rules.d/61-archy47-gpu.rules <<EOF
+# Written by the Archy47 installer from this machine's PCI addresses.
 # Stable names for hypr-session, because card0/card1 can swap between boots.
-KERNEL=="card*", KERNELS=="$igpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/predarch-igpu"
-KERNEL=="card*", KERNELS=="$dgpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/predarch-dgpu"
+KERNEL=="card*", KERNELS=="$igpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/archy47-igpu"
+KERNEL=="card*", KERNELS=="$dgpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/archy47-dgpu"
 EOF
   # Replaced by the file above (older Predator installer).
   as_root rm -f /etc/udev/rules.d/61-gpu-symlinks.rules
@@ -50,7 +50,7 @@ setup_display_manager() {
   current=${current##*/}
   if [[ -n $current && $current != greetd.service ]]; then
     warn "Another login manager is enabled: $current"
-    if confirm "Switch to greetd (Predarch's login screen)?"; then
+    if confirm "Switch to greetd (Archy47's login screen)?"; then
       as_root systemctl disable "$current"
     else
       info "Keeping $current. Pick the Hyprland session from it."
@@ -72,52 +72,52 @@ install_system() {
 
   # Desktop helpers and launcher entries.
   local f
-  # Predarch Shell: DMS's UI, rebranded (shell/build.sh). If the build fails (offline,
-  # upstream moved), predarch-shell falls back to DMS's built-in UI, so the desktop still works.
+  # Archy47 Shell: DMS's UI, rebranded (shell/build.sh). If the build fails (offline,
+  # upstream moved), archy47-shell falls back to DMS's built-in UI, so the desktop still works.
   if [[ $DRY_RUN = 1 ]]; then
-    info "[dry-run] would build Predarch Shell into /usr/share/predarch/shell"
+    info "[dry-run] would build Archy47 Shell into /usr/share/archy47/shell"
   else
     local shell_tmp
     shell_tmp=$(mktemp -d)
-    if run "$PREDARCH_ROOT/shell/build.sh" "$shell_tmp/shell"; then
-      as_root rm -rf /usr/share/predarch/shell
-      as_root mkdir -p /usr/share/predarch
-      as_root cp -r "$shell_tmp/shell" /usr/share/predarch/shell
-      info "Predarch Shell built"
+    if run "$ARCHY47_ROOT/shell/build.sh" "$shell_tmp/shell"; then
+      as_root rm -rf /usr/share/archy47/shell
+      as_root mkdir -p /usr/share/archy47
+      as_root cp -r "$shell_tmp/shell" /usr/share/archy47/shell
+      info "Archy47 Shell built"
     else
-      warn "couldn't build Predarch Shell (see the log); the shell will use DMS's own UI"
+      warn "couldn't build Archy47 Shell (see the log); the shell will use DMS's own UI"
     fi
     rm -rf "$shell_tmp"
   fi
-  for f in predarch-screenshot predarch-theme predarch-session predarch-shell predarch-style \
-           predarch-agent predarch-agent-usage predarch-agent-statusline; do
+  for f in archy47-screenshot archy47-theme archy47-session archy47-shell archy47-style \
+           archy47-agent archy47-agent-usage archy47-agent-statusline; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done
-  for f in "$PREDARCH_ROOT"/system/usr/local/share/applications/*.desktop; do
+  for f in "$ARCHY47_ROOT"/system/usr/local/share/applications/*.desktop; do
     install_root_file "system/usr/local/share/applications/${f##*/}" "/usr/local/share/applications/${f##*/}"
   done
-  for f in "$PREDARCH_ROOT"/branding/wallpapers/*.png; do
-    install_root_file "branding/wallpapers/${f##*/}" "/usr/share/backgrounds/predarch/${f##*/}"
+  for f in "$ARCHY47_ROOT"/branding/wallpapers/*.png; do
+    install_root_file "branding/wallpapers/${f##*/}" "/usr/share/backgrounds/archy47/${f##*/}"
   done
-  # Each wallpaper's accent colour, so predarch-theme can match wallpapers to themes.
-  install_root_file branding/wallpapers/index.json /usr/share/backgrounds/predarch/index.json
-  # Predarch's pixel-art app icons (branding/icons/make-icons.py), used by tidy-launcher.
-  for f in "$PREDARCH_ROOT"/system/usr/share/icons/hicolor/scalable/apps/predarch-*.svg; do
+  # Each wallpaper's accent colour, so archy47-theme can match wallpapers to themes.
+  install_root_file branding/wallpapers/index.json /usr/share/backgrounds/archy47/index.json
+  # Archy47's pixel-art app icons (branding/icons/make-icons.py), used by tidy-launcher.
+  for f in "$ARCHY47_ROOT"/system/usr/share/icons/hicolor/scalable/apps/archy47-*.svg; do
     install_root_file "system/usr/share/icons/hicolor/scalable/apps/${f##*/}" \
       "/usr/share/icons/hicolor/scalable/apps/${f##*/}"
   done
   has_cmd gtk-update-icon-cache && as_root gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor
-  # The shell's service shows as "Predarch Shell".
-  install_root_file system/etc/systemd/user/dms.service.d/predarch.conf /etc/systemd/user/dms.service.d/predarch.conf
-  install_root_file system/usr/share/predarch/AGENTS.md /usr/share/predarch/AGENTS.md
-  install_root_file system/usr/local/lib/predarch/tidy-launcher /usr/local/lib/predarch/tidy-launcher 755
-  install_root_file system/etc/pacman.d/hooks/predarch-launcher.hook /etc/pacman.d/hooks/predarch-launcher.hook
-  as_root /usr/local/lib/predarch/tidy-launcher
+  # The shell's service shows as "Archy47 Shell".
+  install_root_file system/etc/systemd/user/dms.service.d/archy47.conf /etc/systemd/user/dms.service.d/archy47.conf
+  install_root_file system/usr/share/archy47/AGENTS.md /usr/share/archy47/AGENTS.md
+  install_root_file system/usr/local/lib/archy47/tidy-launcher /usr/local/lib/archy47/tidy-launcher 755
+  install_root_file system/etc/pacman.d/hooks/archy47-launcher.hook /etc/pacman.d/hooks/archy47-launcher.hook
+  as_root /usr/local/lib/archy47/tidy-launcher
 
   if ((${#NVIDIA_GPUS[@]})); then
-    install_root_file system/etc/modprobe.d/predarch-nvidia.conf /etc/modprobe.d/predarch-nvidia.conf
-    install_root_file system/etc/systemd/system/nvidia-powerd.service.d/predarch-no-vm.conf \
-      /etc/systemd/system/nvidia-powerd.service.d/predarch-no-vm.conf
+    install_root_file system/etc/modprobe.d/archy47-nvidia.conf /etc/modprobe.d/archy47-nvidia.conf
+    install_root_file system/etc/systemd/system/nvidia-powerd.service.d/archy47-no-vm.conf \
+      /etc/systemd/system/nvidia-powerd.service.d/archy47-no-vm.conf
     # Same settings from the older Predator installer.
     as_root rm -f /etc/modprobe.d/nvidia.conf /etc/modprobe.d/blacklist-nouveau.conf
   fi

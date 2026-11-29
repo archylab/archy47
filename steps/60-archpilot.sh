@@ -9,8 +9,8 @@ install_archpilot() {
   [[ $PROFILE = generic ]] && hw="$(dmi sys_vendor) $(dmi product_name)"
   ((${#NVIDIA_GPUS[@]})) && ((${#INTEL_GPUS[@]} + ${#AMD_GPUS[@]})) \
     && gpus+=" hybrid; use prime-run to start an app on the NVIDIA GPU"
-  printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/predarch/hardware
+  printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/archy47/hardware
 
-  run "$PREDARCH_ROOT/archpilot/install.sh"
+  run "$ARCHY47_ROOT/archpilot/install.sh"
   ok "Super+Shift+A: change anything by chatting with Claude, Codex, Grok or Antigravity"
 }

@@ -3,7 +3,7 @@
 # your home (no root). They download in the background while pacman installs the system.
 # Codex comes from the Arch repos instead (packages/apps.txt).
 
-USER_APP_LOG_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/predarch
+USER_APP_LOG_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/archy47
 declare -A USER_APP_PIDS=()
 
 app_claude() {

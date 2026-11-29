@@ -1,0 +1,31 @@
+#!/bin/sh
+# Run once when the Archy47 desktop starts (from ~/.config/hypr/user/autostart.lua).
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/archy47"
+
+# Wait (up to 30s) for Archy47 Shell to answer.
+shell_up=0
+for _ in $(seq 1 30); do
+  dms ipc call settings get fontFamily >/dev/null 2>&1 && { shell_up=1; break; }
+  sleep 1
+done
+
+# Password dialogs for pkexec, so assistants (and you) can make approved system changes.
+# Archy47 Shell shows them itself, in its own style. Only if the shell didn't come up,
+# fall back to hyprpolkitagent so pkexec still works.
+[ "$shell_up" = 1 ] || systemctl --user start hyprpolkitagent.service 2>/dev/null
+
+# First login: the Archy47 look (Inter type, frosted glass, floating bar, Agents panel).
+if [ "$shell_up" = 1 ] && [ ! -e "$state/style-set" ]; then
+  archy47-style elegant >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
+fi
+
+# First login: an Archy47 wallpaper.
+marker="$state/wallpaper-set"
+if [ "$shell_up" = 1 ] && [ ! -e "$marker" ]; then
+  current=$(dms ipc call wallpaper get 2>/dev/null)
+  if [ -z "$current" ]; then
+    dms ipc call wallpaper set /usr/share/backgrounds/archy47/archy47-signature.png >/dev/null 2>&1
+  fi
+  mkdir -p "${marker%/*}" && touch "$marker"
+fi

@@ -1,16 +1,16 @@
 # shellcheck shell=bash
-# Copy Predarch's desktop config into ~/.config. Files it replaces are backed up;
-# files Predarch doesn't ship (DMS's generated hypr/dms/*.lua, hypr/user/local.lua) are left alone.
+# Copy Archy47's desktop config into ~/.config. Files it replaces are backed up;
+# files Archy47 doesn't ship (DMS's generated hypr/dms/*.lua, hypr/user/local.lua) are left alone.
 
 install_user_config() {
   step "Desktop"
   local backup
-  backup="$HOME/.config/predarch-backup/$(date +%Y%m%d-%H%M%S)"
+  backup="$HOME/.config/archy47-backup/$(date +%Y%m%d-%H%M%S)"
 
   local opts=(-a --checksum --itemize-changes --backup "--backup-dir=$backup")
   [[ $DRY_RUN = 1 ]] && opts+=(--dry-run)
   local changes
-  changes=$(rsync "${opts[@]}" "$PREDARCH_ROOT/config/" "$HOME/.config/" | grep -v '^\.' || true)  # '.' = attributes only, no content change
+  changes=$(rsync "${opts[@]}" "$ARCHY47_ROOT/config/" "$HOME/.config/" | grep -v '^\.' || true)  # '.' = attributes only, no content change
   local line n=0
   while IFS= read -r line; do [[ -n $line ]] && { info "$line"; n=$((n + 1)); }; done <<<"$changes"
   [[ -d $backup ]] && info "replaced files backed up to ${backup/#$HOME/\~}"
@@ -38,7 +38,7 @@ install_user_config() {
 init_theme() {
   local settings=$HOME/.config/dms/settings.json
   if [[ -f $settings ]] && grep -q '"matugenSeedColor"' "$settings"; then
-    info "theme: keeping your current theme ($(predarch-theme list 2>/dev/null | grep -o '^ *[a-z#0-9]* .*<- current' | awk '{print $1}'))"
+    info "theme: keeping your current theme ($(archy47-theme list 2>/dev/null | grep -o '^ *[a-z#0-9]* .*<- current' | awk '{print $1}'))"
     return 0
   fi
   if [[ $DRY_RUN = 1 ]]; then
@@ -56,27 +56,29 @@ except (OSError, ValueError):
 for k in ("Gtk", "Hyprland", "Ghostty", "Firefox", "Kcolorscheme", "Vscode", "Zed", "Qt5ct", "Qt6ct"):
     d.setdefault("matugenTemplate" + k, True)
 d.setdefault("runUserMatugenTemplates", True)
-# The wallpaper picker and next/previous use Predarch's own set.
-d.setdefault("wallpaperCyclingFolder", "/usr/share/backgrounds/predarch")
+# The wallpaper picker and next/previous use Archy47's own set.
+d.setdefault("wallpaperCyclingFolder", "/usr/share/backgrounds/archy47")
 d.setdefault("wallpaperCyclingEnabled", False)
 os.makedirs(os.path.dirname(p), exist_ok=True)
 json.dump(d, open(p, "w"), indent=2)
 PY
-  /usr/local/bin/predarch-theme crimson >/dev/null 2>&1 || true
-  /usr/local/bin/predarch-theme dark >/dev/null 2>&1 || true
-  info "theme: Crimson, dark"
+  /usr/local/bin/archy47-theme crimson >/dev/null 2>&1 || true
+  /usr/local/bin/archy47-theme dark >/dev/null 2>&1 || true
+  # Start on the signature wallpaper rather than a random red one.
+  dms ipc call wallpaper set /usr/share/backgrounds/archy47/archy47-signature.png >/dev/null 2>&1 || true
+  info "theme: Crimson, dark, signature wallpaper"
 }
 
-# Predarch's look for the shell (predarch-style elegant: Inter type, frosted glass panels,
+# Archy47's look for the shell (archy47-style elegant: Inter type, frosted glass panels,
 # a floating bar, the Agents panel), applied once per style version so later changes in Shell settings
 # stick. The marker is a separate file because DMS drops unknown keys from settings.json.
-# A first install has no bar yet; predarch-session applies the style at first login.
+# A first install has no bar yet; archy47-session applies the style at first login.
 SHELL_STYLE=2   # 2: elegant replaces pixel as the default look
 init_shell_style() {
-  local marker=$HOME/.config/predarch/shell-style
+  local marker=$HOME/.config/archy47/shell-style
   [[ $(cat "$marker" 2>/dev/null) -ge $SHELL_STYLE ]] 2>/dev/null && return 0
   if [[ $DRY_RUN = 1 ]]; then
-    info "[dry-run] would apply the Predarch shell style (version $SHELL_STYLE)"
+    info "[dry-run] would apply the Archy47 shell style (version $SHELL_STYLE)"
     return 0
   fi
   # Turn the Agents bar plugin on (config/dms/plugins/AgentsPanel).
@@ -87,24 +89,24 @@ try:
     d = json.load(open(p))
 except (OSError, ValueError):
     d = {}
-d.setdefault("predarchAgents", {})["enabled"] = True
+d.setdefault("archy47Agents", {})["enabled"] = True
 os.makedirs(os.path.dirname(p), exist_ok=True)
 json.dump(d, open(p, "w"), indent=2)
 PY
   if [[ -f $HOME/.config/dms/settings.json ]]; then
-    /usr/local/bin/predarch-style elegant >/dev/null 2>&1 || warn "couldn't apply the shell style; run predarch-style elegant"
+    /usr/local/bin/archy47-style elegant >/dev/null 2>&1 || warn "couldn't apply the shell style; run archy47-style elegant"
   fi
   mkdir -p "${marker%/*}" && echo "$SHELL_STYLE" > "$marker"
   info "shell style: elegant (frosted glass, floating bar, Agents panel)"
 }
 
-# Claude Code reports its plan limits only to its status line; Predarch's status line
+# Claude Code reports its plan limits only to its status line; Archy47's status line
 # saves them for the Agents panel. Set it only when the user has none of their own.
 init_agent_statusline() {
   local settings=$HOME/.claude/settings.json
   has_cmd claude || [[ -d $HOME/.claude ]] || return 0
   if [[ $DRY_RUN = 1 ]]; then
-    info "[dry-run] would set Claude Code's status line to predarch-agent-statusline (if unset)"
+    info "[dry-run] would set Claude Code's status line to archy47-agent-statusline (if unset)"
     return 0
   fi
   python3 - "$settings" <<'PY'
@@ -116,28 +118,28 @@ except (OSError, ValueError):
     d = {}
 if "statusLine" in d:
     sys.exit(0)
-d["statusLine"] = {"type": "command", "command": "/usr/local/bin/predarch-agent-statusline"}
+d["statusLine"] = {"type": "command", "command": "/usr/local/bin/archy47-agent-statusline"}
 os.makedirs(os.path.dirname(p), exist_ok=True)
 json.dump(d, open(p, "w"), indent=2)
 PY
 }
 
-# Point the AI command-line tools at the Predarch guide, in a marked block so the
+# Point the AI command-line tools at the Archy47 guide, in a marked block so the
 # user's own instructions in those files stay as they are.
 link_agent_guides() {
-  local guide=/usr/share/predarch/AGENTS.md
+  local guide=/usr/share/archy47/AGENTS.md
   if [[ $DRY_RUN = 1 ]]; then
-    info "[dry-run] would add the Predarch guide to ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md"
+    info "[dry-run] would add the Archy47 guide to ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md"
     return 0
   fi
   python3 - "$guide" <<'PY'
 import pathlib, re, sys
 guide = pathlib.Path(sys.argv[1])
 home = pathlib.Path.home()
-begin, end = "<!-- predarch:begin -->", "<!-- predarch:end -->"
+begin, end = "<!-- archy47:begin -->", "<!-- archy47:end -->"
 targets = {
     # Claude Code follows @imports in its user memory file.
-    home / ".claude/CLAUDE.md": f"This machine runs Predarch. Follow its guide:\n@{guide}",
+    home / ".claude/CLAUDE.md": f"This machine runs Archy47. Follow its guide:\n@{guide}",
     # Codex reads ~/.codex/AGENTS.md as global instructions (no imports), so embed the text.
     home / ".codex/AGENTS.md": guide.read_text().strip() if guide.exists() else "",
 }
@@ -153,5 +155,5 @@ for path, body in targets.items():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new)
 PY
-  info "AI tools: Predarch guide linked for Claude Code and Codex"
+  info "AI tools: Archy47 guide linked for Claude Code and Codex"
 }

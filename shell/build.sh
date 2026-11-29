@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build Predarch Shell: the pinned Dux Modular Shell UI, rebranded.
+# Build Archy47 Shell: the pinned Dux Modular Shell UI, rebranded.
 #   shell/build.sh OUTDIR
 # The UI must match the installed `dms` backend, so DMS_TAG is the dux-shell version
-# Predarch is tested with. To move to a new DMS release: set DMS_TAG and COMMON_SHA
+# Archy47 is tested with. To move to a new DMS release: set DMS_TAG and COMMON_SHA
 # (git ls-tree <tag> dux-qml-common), run this, and fix any patch rebrand.py reports.
 set -euo pipefail
 
@@ -33,4 +33,4 @@ python3 "$here/rebrand.py" "$tmp/ui" "$version"
 
 rm -rf "$out.new" && mkdir -p "$(dirname "$out")" && mv "$tmp/ui" "$out.new"
 rm -rf "$out" && mv "$out.new" "$out"
-echo "Predarch Shell $version (DMS UI ${DMS_TAG}) -> $out"
+echo "Archy47 Shell $version (DMS UI ${DMS_TAG}) -> $out"

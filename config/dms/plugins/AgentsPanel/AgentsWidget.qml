@@ -5,12 +5,12 @@ import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
-// Predarch agents panel: plan usage for each AI agent, read from local files by
-// ~/.local/bin/predarch-agent-usage. The bar shows the highest limit in use.
+// Archy47 agents panel: plan usage for each AI agent, read from local files by
+// ~/.local/bin/archy47-agent-usage. The bar shows the highest limit in use.
 PluginComponent {
     id: root
 
-    layerNamespacePlugin: "predarch-agents"
+    layerNamespacePlugin: "archy47-agents"
     popoutWidth: 380
     popoutHeight: 460
 
@@ -20,7 +20,7 @@ PluginComponent {
     readonly property string home: Quickshell.env("HOME")
 
     function refresh() {
-        Proc.runCommand("predarchAgents.usage", ["/usr/local/bin/predarch-agent-usage"], (stdout, code) => {
+        Proc.runCommand("archy47Agents.usage", ["/usr/local/bin/archy47-agent-usage"], (stdout, code) => {
             try {
                 const d = JSON.parse(stdout);
                 root.agents = d.agents || [];
@@ -242,7 +242,7 @@ PluginComponent {
                 StateLayer {
                     anchors.fill: parent
                     onClicked: {
-                        Quickshell.execDetached(["/usr/local/bin/predarch-agent", "toggle"]);
+                        Quickshell.execDetached(["/usr/local/bin/archy47-agent", "toggle"]);
                         if (pop.closePopout) pop.closePopout();
                     }
                 }

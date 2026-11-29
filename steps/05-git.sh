@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Git with the user's own identity. The questions come first so the rest of the
 # install runs unattended; it's applied after packages (git may not exist yet).
-#   PREDARCH_GIT_NAME / PREDARCH_GIT_EMAIL answer them without asking.
+#   ARCHY47_GIT_NAME / ARCHY47_GIT_EMAIL answer them without asking.
 
 ask_git_identity() {
   step "Git identity"
@@ -16,8 +16,8 @@ ask_git_identity() {
     return 0
   fi
   GIT_KEEP=0
-  GIT_NAME=${PREDARCH_GIT_NAME:-$GIT_NAME}
-  GIT_EMAIL=${PREDARCH_GIT_EMAIL:-$GIT_EMAIL}
+  GIT_NAME=${ARCHY47_GIT_NAME:-$GIT_NAME}
+  GIT_EMAIL=${ARCHY47_GIT_EMAIL:-$GIT_EMAIL}
   if [[ (-z $GIT_NAME || -z $GIT_EMAIL) && ${ASSUME_YES:-0} != 1 && -t 0 ]]; then
     [[ -n $GIT_NAME ]]  || prompt GIT_NAME "Your name, for git commits:"
     [[ -n $GIT_EMAIL ]] || prompt GIT_EMAIL "Your email, for git commits:"

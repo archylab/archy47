@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Turn an upstream Dux Modular Shell UI tree into Predarch Shell, in place.
+"""Turn an upstream Dux Modular Shell UI tree into Archy47 Shell, in place.
 
-    python3 shell/rebrand.py <ui-dir> <predarch-version>
+    python3 shell/rebrand.py <ui-dir> <archy47-version>
 
 Only text people see is changed. Internal names (QML types like DankBar, import
 paths, IPC targets, settings keys, the `dms` command, VERSION) stay as upstream, so
@@ -30,14 +30,14 @@ def patch(rel, old, new, count=1):
 # 1. Every translated string, in every language, passes through I18n.tr / trFor.
 #    Rename the product there, once, instead of editing ~130 strings and 40 catalogs.
 BRAND = r'''
-    // Predarch: show Predarch names for the shell in every translated string.
+    // Archy47: show Archy47 names for the shell in every translated string.
     readonly property var _brandMap: [
-        [/Dux Modular Shell/g, "Predarch Shell"],
-        [/DankMaterialShell/g, "Predarch Shell"],
+        [/Dux Modular Shell/g, "Archy47 Shell"],
+        [/DankMaterialShell/g, "Archy47 Shell"],
         [/\bDankBar\b/g, "Bar"],
         [/\bDankDash\b/g, "Dashboard"],
         [/\bDankIsland\b/g, "Island"],
-        [/\bDMS\b/g, "Predarch"]
+        [/\bDMS\b/g, "Archy47"]
     ]
     function _brand(s) {
         if (typeof s !== "string" || s.indexOf("D") < 0)
@@ -63,15 +63,15 @@ for rel in ["Modules/Settings/SoftwareUpdatesTab.qml", "Modules/ProcessList/Syst
     s = (ui / rel).read_text()
     if '"Dux Modular Shell"' not in s:
         sys.exit(f"rebrand: {rel}: product name not found (upstream changed?)")
-    (ui / rel).write_text(s.replace('"Dux Modular Shell"', '"Predarch Shell"'))
+    (ui / rel).write_text(s.replace('"Dux Modular Shell"', '"Archy47 Shell"'))
     done.append(rel)
 patch("Modules/ProcessList/SystemView.qml", '"DMS " + ShellVersionService.shellVersion',
-      '"Predarch Shell " + ShellVersionService.shellVersion')
-patch("Modules/Settings/KeybindEditorDialog.qml", 'return "DMS";', 'return "Predarch";')
+      '"Archy47 Shell " + ShellVersionService.shellVersion')
+patch("Modules/Settings/KeybindEditorDialog.qml", 'return "DMS";', 'return "Archy47";')
 
-# 3. About page: Predarch lockup and blurb. The donate button and GitHub link still go
+# 3. About page: Archy47 lockup and blurb. The donate button and GitHub link still go
 #    to the upstream project, and say so, since that's who they support.
-patch("Widgets/ReleaseHero.qml", 'brand: "dms"', 'brand: "predarch"')
+patch("Widgets/ReleaseHero.qml", 'brand: "dms"', 'brand: "archy47"')
 patch("Widgets/ReleaseHero.qml",
       re.search(r'    accent: \{.*?\n    \}\n', (ui / "Widgets/ReleaseHero.qml").read_text(), re.S).group(0),
       f'    accent: "{version}"\n')
@@ -87,14 +87,14 @@ m = re.search(r"text: I18n\.tr\('DMS is a modern.*?\)\.arg\(.*?\)\.arg\(.*?\)\n"
 if not m:
     sys.exit("rebrand: AboutTab.qml: about blurb not found (upstream changed?)")
 patch("Modules/Settings/AboutTab.qml", m.group(0),
-      "text: 'Predarch Shell is the Predarch desktop: the bar, launcher, notifications, lock screen "
+      "text: 'Archy47 Shell is the Archy47 desktop: the bar, launcher, notifications, lock screen "
       "and settings, in one place.<br/><br/>Based on the open-source "
       "<a href=\"https://github.com/duxlabs-dev/dux-shell\" style=\"text-decoration:none; "
       "color:' + Theme.primary + ';\">Dux Modular Shell</a> (MIT licence), built with Quickshell and Go.'\n")
 
-# 4. Themes: Predarch owns colours (predarch-theme), so the shell's own theme picker,
+# 4. Themes: Archy47 owns colours (archy47-theme), so the shell's own theme picker,
 #    online theme registry, app-theming and injected-palette pages are replaced by one
-#    Predarch page (shell/overlay/), and their code is removed.
+#    Archy47 page (shell/overlay/), and their code is removed.
 import shutil
 overlay = Path(__file__).resolve().parent / "overlay"
 for src in overlay.rglob("*"):
@@ -108,7 +108,7 @@ for page in ["theme", "theme_apps", "palette_inject"]:
     m = re.search(rf'"{page}": "[A-Za-z]+\.qml"', s)
     if not m:
         sys.exit(f"rebrand: SettingsContent.qml: page {page} not found (upstream changed?)")
-    patch("Modals/Settings/SettingsContent.qml", m.group(0), f'"{page}": "PredarchColorsTab.qml"')
+    patch("Modals/Settings/SettingsContent.qml", m.group(0), f'"{page}": "Archy47ColorsTab.qml"')
 for gone in ["Modules/Settings/ThemeColorsTab.qml", "Modules/Settings/ThemeBrowser.qml",
              "Modules/Settings/ThemeAppsTab.qml", "Modules/Settings/PaletteInjectTab.qml"]:
     for rel in [p for p in ui.rglob("*.qml") if p.name != Path(gone).name]:
@@ -132,44 +132,44 @@ patch(wp, "readonly property real navRowHeight: (thumb.height - modeGroup.height
 
 patch("Common/SettingsTabs.qml", '"text": I18n.tr("Theme & colors"),', '"text": "Colours",')
 
-# 5. No dock in Predarch: its settings page leaves the sidebar (the dock itself is
-#    switched off by predarch-style).
+# 5. No dock in Archy47: its settings page leaves the sidebar (the dock itself is
+#    switched off by archy47-style).
 patch("Common/SettingsTabs.qml", "    function isVisible(entry) {\n        if (!entry)\n            return false;",
       "    function isVisible(entry) {\n        if (!entry)\n            return false;\n"
-      "        if (entry.predarchHidden)\n            return false;")
+      "        if (entry.archy47Hidden)\n            return false;")
 patch("Common/SettingsTabs.qml", '"id": "dock",\n            "text": I18n.tr("Dock"),',
-      '"id": "dock",\n            "predarchHidden": true,\n            "text": I18n.tr("Dock"),')
+      '"id": "dock",\n            "archy47Hidden": true,\n            "text": I18n.tr("Dock"),')
 
-# 6. Notifications the shell or the dms backend send as "DMS" show as "Predarch",
+# 6. Notifications the shell or the dms backend send as "DMS" show as "Archy47",
 #    including ones already in the notification history.
 ns = "Services/NotificationService.qml"
 patch(ns, '            return notification.appName || "app";',
-      '            return (notification.appName === "DMS" ? "Predarch" : notification.appName) || "app";')
+      '            return (notification.appName === "DMS" ? "Archy47" : notification.appName) || "app";')
 patch(ns, '                    appName: item.appName || "",',
-      '                    appName: (item.appName === "DMS" ? "Predarch" : item.appName) || "",')
+      '                    appName: (item.appName === "DMS" ? "Archy47" : item.appName) || "",')
 for p in ui.rglob("*.qml"):
     s = p.read_text()
     if '"-a", "DMS"' in s:
-        p.write_text(s.replace('"-a", "DMS"', '"-a", "Predarch"'))
+        p.write_text(s.replace('"-a", "DMS"', '"-a", "Archy47"'))
         done.append(str(p.relative_to(ui)))
 
-# 7. Predarch desktop widgets (shell/overlay/Modules/BuiltinDesktopPlugins/Predarch*.qml),
-#    registered next to the built-in clock and system monitor. Card style via PredarchCard.
+# 7. Archy47 desktop widgets (shell/overlay/Modules/BuiltinDesktopPlugins/Archy47*.qml),
+#    registered next to the built-in clock and system monitor. Card style via Archy47Card.
 WIDGETS = [
     # id, name, icon, description, width, height
-    ("predarchAgentUsage", "Agent Usage", "smart_toy", "Plan limits for Claude, Codex, Antigravity and Grok", 340, 300),
-    ("predarchClock", "Clock", "schedule", "Big time, the date, and how much of the day has gone", 340, 190),
-    ("predarchWeather", "Weather", "partly_cloudy_day", "Current weather and how it feels outside", 300, 170),
-    ("predarchMedia", "Now Playing", "music_note", "Track, artist, cover art and controls", 340, 150),
-    ("predarchCalendar", "Calendar", "calendar_month", "This month with today marked", 300, 280),
-    ("predarchBattery", "Battery", "battery_full", "Charge and time remaining", 300, 130),
-    ("predarchSystem", "System Info", "terminal", "User, kernel, uptime, packages and memory", 320, 190),
-    ("predarchNote", "Sticky Note", "sticky_note_2", "A note you type into; it saves itself", 260, 220),
-    ("predarchTimer", "Focus Timer", "timer", "25 minutes of focus, 5 minute breaks", 300, 160),
+    ("archy47AgentUsage", "Agent Usage", "smart_toy", "Plan limits for Claude, Codex, Antigravity and Grok", 340, 300),
+    ("archy47Clock", "Clock", "schedule", "Big time, the date, and how much of the day has gone", 340, 190),
+    ("archy47Weather", "Weather", "partly_cloudy_day", "Current weather and how it feels outside", 300, 170),
+    ("archy47Media", "Now Playing", "music_note", "Track, artist, cover art and controls", 340, 150),
+    ("archy47Calendar", "Calendar", "calendar_month", "This month with today marked", 300, 280),
+    ("archy47Battery", "Battery", "battery_full", "Charge and time remaining", 300, 130),
+    ("archy47System", "System Info", "terminal", "User, kernel, uptime, packages and memory", 320, 190),
+    ("archy47Note", "Sticky Note", "sticky_note_2", "A note you type into; it saves itself", 260, 220),
+    ("archy47Timer", "Focus Timer", "timer", "25 minutes of focus, 5 minute breaks", 300, 160),
 ]
 reg = ""
 for wid, name, icon, desc, w, h in WIDGETS:
-    comp = "Predarch" + wid.removeprefix("predarch") + "Widget"
+    comp = "Archy47" + wid.removeprefix("archy47") + "Widget"
     reg += f'''
         registerWidget({{
             id: "{wid}",
@@ -187,7 +187,7 @@ patch("Services/DesktopWidgetRegistry.qml", "    }\n\n    function registerLockB
       reg + "\n    }\n\n    function registerLockBuiltins() {")
 # The loader maps built-in types to components; anything else is treated as a plugin.
 cases = "".join(f'        case "{wid}":\n            return {wid}Component;\n' for wid, *_ in WIDGETS)
-comps = "".join(f'\n    property Component {wid}Component: Component {{\n        Predarch{wid.removeprefix("predarch")}Widget {{}}\n    }}\n'
+comps = "".join(f'\n    property Component {wid}Component: Component {{\n        Archy47{wid.removeprefix("archy47")}Widget {{}}\n    }}\n'
                 for wid, *_ in WIDGETS)
 patch("Modules/Plugins/DesktopWidgetContent.qml",
       '        case "systemMonitor":\n            return systemMonitorComponent;\n',
@@ -197,10 +197,10 @@ patch("Modules/Plugins/DesktopWidgetContent.qml",
       "    property Component systemMonitorComponent: Component {\n        SystemMonitorWidget {}\n    }\n" + comps)
 patch("Modules/DesktopWidgetLayer.qml",
       'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor"',
-      'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor" || inst.widgetType.startsWith("predarch")',
+      'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor" || inst.widgetType.startsWith("archy47")',
       count=2)
 
-# Predarch's own clock (PredarchClockWidget) replaces upstream's on the desktop. Upstream's
+# Archy47's own clock (Archy47ClockWidget) replaces upstream's on the desktop. Upstream's
 # DClockWidget stays registered for the lock screen and greeter only, so it drops out of
 # the desktop widget picker; existing desktop instances keep rendering.
 patch("Services/DesktopWidgetRegistry.qml",
@@ -208,7 +208,7 @@ patch("Services/DesktopWidgetRegistry.qml",
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n            lockOnly: true,\n')
 
 # Shortcut hints shown while the agent surface (Super + A) is open
-# (shell/overlay/Modules/PredarchAgentHints.qml).
-patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    PredarchAgentHints {}\n")
+# (shell/overlay/Modules/Archy47AgentHints.qml).
+patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n")
 
 print(f"rebrand: {len(set(done))} files patched")

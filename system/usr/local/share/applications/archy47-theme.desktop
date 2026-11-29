@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Theme
+Comment=Change the colours of the whole desktop: presets, your wallpaper, light or dark
+Exec=/usr/local/bin/archy47-theme
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;
+Keywords=theme;colour;color;accent;dark;light;wallpaper;appearance;

@@ -5,7 +5,7 @@ import qs.Services
 import qs.DCommon.Widgets
 import "../Common/PamStack.js" as PamStack
 
-// Predarch: a minimal password prompt. No title bar or close button: a lock badge,
+// Archy47: a minimal password prompt. No title bar or close button: a lock badge,
 // one line saying what wants access, a pill password field, and two quiet buttons.
 // Enter confirms, Escape cancels. Logic is upstream's, only the layout changed.
 DDialog {

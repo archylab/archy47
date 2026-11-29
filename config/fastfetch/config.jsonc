@@ -1,9 +1,9 @@
-// Predarch fastfetch: the pixel logo (installed to /usr/share/predarch).
+// Archy47 fastfetch: the pixel logo (installed to /usr/share/archy47).
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {
     "type": "file-raw",
-    "source": "/usr/share/predarch/logo.ansi",
+    "source": "/usr/share/archy47/logo.ansi",
     "padding": { "top": 1, "left": 1, "right": 3 }
   },
   "display": { "separator": "  " },

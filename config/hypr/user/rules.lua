@@ -18,7 +18,7 @@ hl.workspace_rule({
 })
 hl.window_rule({
   name = "agent-console",
-  match = { class = "^predarch\\.agent$" },
+  match = { class = "^archy47\\.agent$" },
   workspace = "special:agent",
 })
 
@@ -31,7 +31,7 @@ hl.window_rule({
 -- Shell dialogs (e.g. a password prompt an agent triggered) are left alone.
 local function on_agent_surface_ok(w)
   local class = (w.class ~= "" and w.class) or w.initial_class or ""
-  return class == "predarch.agent" or class == "dev.duxlabs.shell" or class == "org.quickshell"
+  return class == "archy47.agent" or class == "dev.duxlabs.shell" or class == "org.quickshell"
 end
 
 local last_agent = nil   -- address of the agent that last had focus
@@ -46,7 +46,7 @@ hl.on("window.open", function(w)
   hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address, follow = false }))
   if not last_agent then  -- e.g. right after a config reload: any agent will do
     for _, a in ipairs(hl.get_windows() or {}) do
-      if a.class == "predarch.agent" then last_agent = a.address break end
+      if a.class == "archy47.agent" then last_agent = a.address break end
     end
   end
   if last_agent then
@@ -57,7 +57,7 @@ end)
 hl.on("window.active", function(w)
   if not w or not w.workspace then return end
   local class = (w.class ~= "" and w.class) or w.initial_class or ""
-  if class == "predarch.agent" then last_agent = w.address return end
+  if class == "archy47.agent" then last_agent = w.address return end
   if w.workspace.special or on_agent_surface_ok(w) then return end
   -- The window we just moved behind the surface: don't let it pull the surface down.
   local t = moved_at[w.address]

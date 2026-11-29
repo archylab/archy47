@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# Run Archy47 or Predarch on this machine straight from their git checkouts, and switch
+# between them in seconds. Edits in either repo show up live: the desktop config, the
+# commands, wallpapers and the shell's own QML are symlinks into the working tree.
+#
+#   distro-dev status            which one is active, what is set up
+#   distro-dev setup <name|all>  one-time, as root (one password prompt): link that distro's
+#                                commands, wallpapers, icons, logos and agent guide into the
+#                                system from its repo
+#   distro-dev use <name>        switch: ~/.config links, the shell, the agent guide, the
+#                                wallpaper; reloads Hyprland and restarts the shell
+#   distro-dev shell <name>      rebuild that distro's shell (after editing shell/rebrand.py
+#                                or the pinned DMS version; overlay QML edits need no rebuild)
+#   distro-dev reload            reload Hyprland and restart the shell
+#   distro-dev off               stop: restore your own ~/.config files and the installed shell
+#
+# Names: archy47, predarch. Repos default to ~/Developer/<name>; override with
+# DISTRO_DEV_ARCHY47=/path or DISTRO_DEV_PREDARCH=/path.
+#
+# Not switched (boot-time, one per machine): os-release, boot splash, login screen, the
+# launcher's pacman hook. Those stay as the last full ./install.sh left them.
+set -euo pipefail
+
+NAMES=(archy47 predarch)
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/distro-dev
+SHELLS=${XDG_DATA_HOME:-$HOME/.local/share}/distro-dev
+DROPIN=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/dms.service.d/zz-distro-dev.conf
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}
+
+die() { printf 'distro-dev: %s\n' "$*" >&2; exit 1; }
+say() { printf '  %s\n' "$*"; }
+
+repo_of() {
+  case $1 in
+    archy47) echo "${DISTRO_DEV_ARCHY47:-$HOME/Developer/archy47}" ;;
+    predarch) echo "${DISTRO_DEV_PREDARCH:-$HOME/Developer/predarch}" ;;
+    *) die "unknown distro '$1' (archy47 or predarch)" ;;
+  esac
+}
+title_of() { case $1 in archy47) echo Archy47 ;; predarch) echo Predarch ;; esac; }
+active() { cat "$STATE/active" 2>/dev/null || echo none; }
+other_of() { [[ $1 = archy47 ]] && echo predarch || echo archy47; }
+
+check_repo() {
+  local r; r=$(repo_of "$1")
+  [[ -f $r/install.sh && -d $r/config ]] || die "$1 repo not found at $r"
+}
+
+# ---------------------------------------------------------------- system layer (root)
+setup() {
+  local names=("$@") n r script
+  [[ ${names[0]:-} = all ]] && names=("${NAMES[@]}")
+  ((${#names[@]})) || die "usage: distro-dev setup <archy47|predarch|all>"
+  script=$(mktemp "${TMPDIR:-/tmp}/distro-dev-setup.XXXXXX")
+  {
+    echo 'set -eu'
+    echo "bak=/var/backups/distro-dev/$(date +%Y%m%d-%H%M%S)"
+    # Link one file; a real file already there is kept in the backup folder.
+    cat <<'SH'
+link() {
+  src=$1 dst=$2
+  [ -e "$src" ] || return 0
+  mkdir -p "$(dirname "$dst")"
+  if [ -e "$dst" ] && [ ! -L "$dst" ]; then
+    mkdir -p "$bak$(dirname "$dst")" && mv "$dst" "$bak$dst"
+  fi
+  ln -sfn "$src" "$dst"
+}
+SH
+    # Links an earlier setup made into a repo that has since moved or dropped the file.
+    echo "for d in /usr/local/bin /usr/local/lib /usr/share /usr/share/backgrounds /usr/share/icons/hicolor/scalable/apps /usr/local/share/applications; do"
+    echo "  find \"\$d\" -maxdepth 2 -xtype l -lname '$HOME/*' -print -delete 2>/dev/null | sed 's/^/removed stale link /' || true"
+    echo "done"
+    echo "for d in /usr/local/lib/* /usr/share/backgrounds/*; do [ -d \"\$d\" ] && rmdir \"\$d\" 2>/dev/null || true; done"
+    for n in "${names[@]}"; do
+      check_repo "$n"; r=$(repo_of "$n")
+      echo "# $n from $r"
+      for f in "$r"/system/usr/local/bin/"$n"-*; do echo "link '$f' '/usr/local/bin/${f##*/}'"; done
+      for f in "$r"/system/usr/local/lib/"$n"/*; do echo "link '$f' '/usr/local/lib/$n/${f##*/}'"; done
+      for f in "$r"/system/usr/share/"$n"/*; do echo "link '$f' '/usr/share/$n/${f##*/}'"; done
+      for f in logo.ansi logo.svg logo-64.png logo-256.png logo-512.png; do
+        echo "link '$r/branding/logo/$f' '/usr/share/$n/$f'"
+      done
+      echo "link '$r/branding/logo/logo.svg' '/usr/share/icons/hicolor/scalable/apps/$n.svg'"
+      for f in "$r"/branding/wallpapers/*.png "$r"/branding/wallpapers/index.json; do
+        echo "link '$f' '/usr/share/backgrounds/$n/${f##*/}'"
+      done
+      for f in "$r"/system/usr/share/icons/hicolor/scalable/apps/"$n"-*.svg; do
+        echo "link '$f' '/usr/share/icons/hicolor/scalable/apps/${f##*/}'"
+      done
+      for f in "$r"/system/usr/local/share/applications/"$n"-*.desktop; do
+        echo "link '$f' '/usr/local/share/applications/${f##*/}'"
+      done
+    done
+    echo 'command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true'
+    echo '[ -d "$bak" ] && echo "replaced files kept in $bak" || true'
+  } >"$script"
+  chmod 644 "$script"
+  echo "Linking ${names[*]} into the system (one password prompt)..."
+  pkexec /bin/sh "$script"
+  rm -f "$script"
+  for n in "${names[@]}"; do mkdir -p "$STATE" && touch "$STATE/setup-$n"; done
+  echo "done. Repo edits to commands, wallpapers and icons are now live."
+}
+
+# ---------------------------------------------------------------- the shell (user)
+shell_dir() { echo "$SHELLS/$1/shell"; }
+
+link_overlay() {
+  local n=$1 r d f rel
+  r=$(repo_of "$n"); d=$(shell_dir "$n")
+  [[ -d $r/shell/overlay ]] || return 0
+  while IFS= read -r -d '' f; do
+    rel=${f#"$r/shell/overlay/"}
+    mkdir -p "$(dirname "$d/$rel")"
+    ln -sfn "$f" "$d/$rel"
+  done < <(find "$r/shell/overlay" -type f -print0)
+}
+
+build_shell() {
+  local n=$1 r d
+  check_repo "$n"; r=$(repo_of "$n"); d=$(shell_dir "$n")
+  echo "Building $(title_of "$n") Shell (downloads the pinned DMS UI, takes a minute)..."
+  mkdir -p "$(dirname "$d")"
+  "$r/shell/build.sh" "$d" >/dev/null
+  link_overlay "$n"
+  say "$(title_of "$n") Shell -> ${d/#$HOME/\~} (overlay QML linked to the repo)"
+}
+
+restart_shell() {
+  systemctl --user daemon-reload
+  systemctl --user restart dms.service
+}
+
+# ---------------------------------------------------------------- user layer
+backup_dir=""
+backup_file() {   # keep the user's own (non-link) file once, before linking over it
+  local dst=$1
+  [[ -e $dst && ! -L $dst ]] || return 0
+  [[ -n $backup_dir ]] || backup_dir="$STATE/backup/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup_dir/$(dirname "${dst#"$HOME/"}")"
+  mv "$dst" "$backup_dir/${dst#"$HOME/"}"
+  echo "${dst#"$HOME/"}" >>"$STATE/originals"
+}
+
+link_config() {
+  local n=$1 r f rel dst o ro
+  r=$(repo_of "$n"); o=$(other_of "$n"); ro=$(repo_of "$o")
+  # Drop links into the other repo first (files only it ships).
+  while IFS= read -r -d '' f; do
+    rel=${f#"$ro/config/"}
+    dst=$CONF/$rel
+    if [[ -L $dst && $(readlink "$dst") = "$ro/config/"* && ! -e $r/config/$rel ]]; then rm -f "$dst"; fi
+  done < <(find "$ro/config" -type f -print0 2>/dev/null)
+  while IFS= read -r -d '' f; do
+    rel=${f#"$r/config/"}
+    dst=$CONF/$rel
+    mkdir -p "$(dirname "$dst")"
+    backup_file "$dst"
+    ln -sfn "$f" "$dst"
+  done < <(find "$r/config" -type f -print0)
+}
+
+# Point Claude Code and Codex at this distro's guide (the installers' marked block).
+swap_agent_guide() {
+  local n=$1
+  python3 - "$n" "$(other_of "$n")" "$(title_of "$n")" <<'PY'
+import pathlib, re, sys
+n, o, title = sys.argv[1:4]
+guide = pathlib.Path(f"/usr/share/{n}/AGENTS.md")
+home = pathlib.Path.home()
+targets = {
+    home / ".claude/CLAUDE.md": f"This machine runs {title}. Follow its guide:\n@{guide}",
+    home / ".codex/AGENTS.md": guide.read_text().strip() if guide.exists() else "",
+}
+for path, body in targets.items():
+    if not path.exists() or not body:
+        continue
+    s = path.read_text()
+    s = re.sub(rf"\n*<!-- {o}:begin -->.*?<!-- {o}:end -->\n?", "\n", s, flags=re.S).lstrip("\n")
+    block = f"<!-- {n}:begin -->\n{body}\n<!-- {n}:end -->"
+    if f"<!-- {n}:begin -->" in s:
+        s = re.sub(rf"<!-- {n}:begin -->.*?<!-- {n}:end -->", lambda _: block, s, flags=re.S)
+    else:
+        s = block + "\n" + ("\n" + s if s.strip() else "")
+    path.write_text(s)
+PY
+}
+
+# Wallpaper and the picker's folder follow the distro. The same picture is kept when
+# the other distro has it (both ship the scenic set); otherwise the distro's default.
+swap_wallpaper() {
+  local n=$1 o cur base new
+  o=$(other_of "$n")
+  dms ipc call settings set wallpaperCyclingFolder "/usr/share/backgrounds/$n" >/dev/null 2>&1 || true
+  cur=$(dms ipc call wallpaper get 2>/dev/null || true)
+  [[ $cur = /usr/share/backgrounds/"$o"/* || -z $cur ]] || return 0
+  base=${cur##*/}; base=${base#"$o"-}
+  new=/usr/share/backgrounds/$n/$n-$base
+  if [[ ! -e $new ]]; then
+    case $n in
+      archy47) new=/usr/share/backgrounds/archy47/archy47-signature.png ;;
+      predarch) new=/usr/share/backgrounds/predarch/predarch-crimson.png ;;
+    esac
+  fi
+  [[ -e $new ]] && dms ipc call wallpaper set "$new" >/dev/null 2>&1 || true
+}
+
+use() {
+  local n=${1:-}
+  [[ -n $n ]] || die "usage: distro-dev use <archy47|predarch>"
+  check_repo "$n"
+  [[ -e $STATE/setup-$n ]] || { echo "First, the one-time system setup for $n:"; setup "$n"; }
+  [[ -f $(shell_dir "$n")/shell.qml ]] || build_shell "$n"
+  link_overlay "$n"   # new overlay files since the build
+  mkdir -p "$STATE"
+  echo "Switching to $(title_of "$n")..."
+  link_config "$n"
+  [[ -n $backup_dir ]] && say "your own config files kept in ${backup_dir/#$HOME/\~}"
+  mkdir -p "$(dirname "$DROPIN")"
+  cat >"$DROPIN" <<EOF
+# Written by distro-dev: run $(title_of "$n") Shell from its dev build.
+[Unit]
+Description=$(title_of "$n") Shell (dev)
+
+[Service]
+ExecStart=
+ExecStart=/usr/bin/dms run --session -c $(shell_dir "$n")
+EOF
+  echo "$n" >"$STATE/active"
+  swap_agent_guide "$n"
+  restart_shell
+  for _ in $(seq 1 30); do dms ipc call settings get fontFamily >/dev/null 2>&1 && break; sleep 0.5; done
+  swap_wallpaper "$n"
+  if [[ -x $CONF/hypr/check.sh ]]; then "$CONF/hypr/check.sh" --reload >/dev/null || say "Hyprland config has errors: hyprctl configerrors"; fi
+  say "config:  ~/.config -> $(repo_of "$n")/config"
+  say "shell:   $(shell_dir "$n" | sed "s|$HOME|~|") (QML overlay -> repo)"
+  say "guide:   /usr/share/$n/AGENTS.md"
+  echo "Now on $(title_of "$n"). Switch back: distro-dev use $(other_of "$n")"
+}
+
+off() {
+  local f
+  echo "Leaving dev mode..."
+  for n in "${NAMES[@]}"; do
+    r=$(repo_of "$n")
+    while IFS= read -r -d '' f; do
+      dst=$CONF/${f#"$r/config/"}
+      [[ -L $dst && $(readlink "$dst") = "$r/config/"* ]] && rm -f "$dst"
+    done < <(find "$r/config" -type f -print0 2>/dev/null)
+  done
+  # Put the user's own files back (newest backup of each).
+  if [[ -f $STATE/originals ]]; then
+    sort -u "$STATE/originals" | while IFS= read -r rel; do
+      src=$(ls -d "$STATE"/backup/*/"$rel" 2>/dev/null | tail -1)
+      [[ -n $src && ! -e $HOME/$rel ]] && mkdir -p "$(dirname "$HOME/$rel")" && cp -a "$src" "$HOME/$rel"
+    done
+  fi
+  rm -f "$DROPIN" "$STATE/active"
+  restart_shell
+  [[ -x $CONF/hypr/check.sh ]] && "$CONF/hypr/check.sh" --reload >/dev/null || true
+  echo "Off: your own ~/.config files are back and the installed shell runs."
+  echo "(System links from 'setup' stay; a full ./install.sh replaces them with copies.)"
+}
+
+status() {
+  local a n r
+  a=$(active)
+  echo "active: $a"
+  for n in "${NAMES[@]}"; do
+    r=$(repo_of "$n")
+    printf '  %-9s repo %s%s, system %s, shell %s\n' "$n" "${r/#$HOME/\~}" \
+      "$([[ -d $r ]] || echo ' (missing)')" \
+      "$([[ -e $STATE/setup-$n ]] && echo linked || echo 'not set up')" \
+      "$([[ -f $(shell_dir "$n")/shell.qml ]] && echo built || echo 'not built')"
+  done
+}
+
+case ${1:-status} in
+  status) status ;;
+  setup) shift; setup "$@" ;;
+  use) shift; use "${1:-}" ;;
+  archy47|predarch) use "$1" ;;
+  shell) shift; [[ -n ${1:-} ]] || die "usage: distro-dev shell <name>"; build_shell "$1"
+         [[ $(active) = "$1" ]] && restart_shell ;;
+  reload) restart_shell; "$CONF/hypr/check.sh" --reload ;;
+  off) off ;;
+  -h|--help|help) sed -n '2,/^set -euo/{/^set/d;s/^# \{0,1\}//;p}' "$0" ;;
+  *) die "unknown command '$1' (see distro-dev help)" ;;
+esac

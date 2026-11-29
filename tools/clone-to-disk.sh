@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Copy the running Predarch/Arch system onto another disk and make it bootable.
+# Copy the running Archy47/Arch system onto another disk and make it bootable.
 #
-# Typical use: you run Predarch from a USB SSD and want it on the laptop's
+# Typical use: you run Archy47 from a USB SSD and want it on the laptop's
 # internal drive. The running system is not modified.
 #
 #   sudo tools/clone-to-disk.sh /dev/nvme0n1
@@ -10,12 +10,12 @@
 # ext4 root on the rest. Needs UEFI and systemd-boot on the running system.
 set -Eeuo pipefail
 
-PREDARCH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ARCHY47_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=lib/common.sh
-source "$PREDARCH_ROOT/lib/common.sh"
+source "$ARCHY47_ROOT/lib/common.sh"
 
 DISK=${1:-}
-MNT=/mnt/predarch-clone
+MNT=/mnt/archy47-clone
 ESP_SIZE=1G
 
 [[ $EUID -eq 0 ]] || die "run with sudo"
@@ -53,12 +53,12 @@ for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -q "$p" 2>/dev/null
 if grep -q "^$DISK" <<<"$(findmnt -rno SOURCE)"; then die "a partition of $DISK is still mounted"; fi
 wipefs -af "$DISK"
 sgdisk --zap-all "$DISK"
-sgdisk -n1:0:+$ESP_SIZE -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:predarch "$DISK"
+sgdisk -n1:0:+$ESP_SIZE -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:archy47 "$DISK"
 partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 esp=${parts[0]} root=${parts[1]}
-mkfs.fat -F32 -n PREDARCHEFI "$esp"
-mkfs.ext4 -F -L predarch "$root"
+mkfs.fat -F32 -n ARCHY47EFI "$esp"
+mkfs.ext4 -F -L archy47 "$root"
 new_uuid=$(blkid -s UUID -o value "$root")
 new_partuuid=$(blkid -s PARTUUID -o value "$root")
 
@@ -78,7 +78,7 @@ rsync -rtH --info=progress2 /boot/ "$MNT/boot/"
 step "fstab"
 cp "$MNT/etc/fstab" "$MNT/etc/fstab.pre-clone"
 {
-  echo "# Written by Predarch clone-to-disk.sh on $(date -I). Previous: fstab.pre-clone"
+  echo "# Written by Archy47 clone-to-disk.sh on $(date -I). Previous: fstab.pre-clone"
   genfstab -U "$MNT" | grep -v '^[[:space:]]*$'
 } > "$MNT/etc/fstab"
 cat "$MNT/etc/fstab"
@@ -101,7 +101,7 @@ case $name in
 esac
 if [[ -n $mod ]]; then
   printf '# Added by clone-to-disk.sh: driver for the disk this system boots from.\nMODULES+=(%s)\n' "$mod" \
-    > "$MNT/etc/mkinitcpio.conf.d/predarch-boot-disk.conf"
+    > "$MNT/etc/mkinitcpio.conf.d/archy47-boot-disk.conf"
 fi
 arch-chroot "$MNT" mkinitcpio -P
 

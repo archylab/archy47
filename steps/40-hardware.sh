@@ -2,7 +2,7 @@
 # Run the hardware profile's own setup, if it has one.
 
 install_hardware() {
-  local script=$PREDARCH_ROOT/hardware/$PROFILE/install.sh
+  local script=$ARCHY47_ROOT/hardware/$PROFILE/install.sh
   [[ -f $script ]] || return 0
   step "Laptop support"
   # shellcheck source=/dev/null

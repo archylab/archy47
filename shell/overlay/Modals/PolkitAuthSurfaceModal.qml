@@ -1,4 +1,4 @@
-// Predarch: a narrow, minimal password prompt (see PolkitAuthContent.qml).
+// Archy47: a narrow, minimal password prompt (see PolkitAuthContent.qml).
 import QtQuick
 import Quickshell.Wayland
 import qs.Common

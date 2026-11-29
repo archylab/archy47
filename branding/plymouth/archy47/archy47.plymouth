@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Archy47
+Description=The Archy47 logo with pulsing pixel dots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/archy47
+ScriptFile=/usr/share/plymouth/themes/archy47/archy47.script

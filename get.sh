@@ -1,12 +1,12 @@
 #!/bin/sh
-# Predarch, in one command:
-#   curl -fsSL https://raw.githubusercontent.com/krnblds/predarch/main/get.sh | sh
-# Fetches Predarch into ~/.local/share/predarch (or updates it) and starts the installer.
+# Archy47, in one command:
+#   curl -fsSL https://raw.githubusercontent.com/krnblds/archy47/main/get.sh | sh
+# Fetches Archy47 into ~/.local/share/archy47 (or updates it) and starts the installer.
 set -eu
-REPO=https://github.com/krnblds/predarch.git
-DIR=${PREDARCH_DIR:-$HOME/.local/share/predarch}
+REPO=https://github.com/krnblds/archy47.git
+DIR=${ARCHY47_DIR:-$HOME/.local/share/archy47}
 
-[ -f /etc/arch-release ] || { echo "Predarch installs on top of Arch Linux; this isn't Arch." >&2; exit 1; }
+[ -f /etc/arch-release ] || { echo "Archy47 installs on top of Arch Linux; this isn't Arch." >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || { echo "Run this as your normal user, not root." >&2; exit 1; }
 if ! command -v git >/dev/null 2>&1; then
   echo "Installing git first (asks for your password)..."

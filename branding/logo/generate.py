@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the Predarch logo (a pixel-art peak with three claw cuts) and writes every
-format the system uses. Run it after changing the design; the outputs are committed.
+"""Draws the Archy47 logo (a pixel-art peak cut into barcode bars, one bar in signal red)
+and writes every format the system uses. Run it after changing the design; the outputs
+are committed.
 
   logo.svg          crisp vector (archpilot, README, icons)
   logo-<n>.png      raster sizes (boot splash, icons)
@@ -9,12 +10,15 @@ format the system uses. Run it after changing the design; the outputs are commit
 """
 import struct
 import zlib
-from collections import deque
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 W, H, C = 21, 20, 10
-PAL = {"R": (225, 29, 72), "L": (251, 113, 133), "D": (136, 19, 55), "H": (255, 228, 230)}
+# B bar, S bar shade (right edge of the peak), R signal red, D dark red, H apex highlight
+PAL = {"B": (232, 232, 230), "S": (150, 150, 152), "R": (210, 20, 44), "D": (120, 10, 26), "H": (255, 255, 255)}
+# One barcode across the 21 columns: 1 = bar, 0 = gap, r = the red bar. Column 10 is the apex.
+LEFT = "1101101011"
+CODE = LEFT + "r" + LEFT[::-1]                        # mirrored, red spine at the apex
 
 
 def draw():
@@ -22,39 +26,20 @@ def draw():
     for y in range(H):                                   # the peak
         half = min(C, round(y * 10.5 / (H - 1)))
         for x in range(C - half, C + half + 1):
-            g[y][x] = "R"
+            g[y][x] = "B"
     for y in range(13, H):                               # the opening underneath
         w = round((y - 12) * 0.9)
         for x in range(C - w, C + w + 1):
             g[y][x] = "."
-    for x0 in (12, 15, 18):                              # three claw cuts
-        for i in range(7):
-            y, x = 5 + i, x0 - i
-            if 0 <= x < W and g[y][x] == "R":
-                g[y][x] = "c"
-    out = [[False] * W for _ in range(H)]                # outside = reachable from the border
-    q = deque((y, x) for y in range(H) for x in range(W)
-              if (y in (0, H - 1) or x in (0, W - 1)) and g[y][x] == ".")
-    for y, x in q:
-        out[y][x] = True
-    while q:
-        y, x = q.popleft()
-        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-            if 0 <= ny < H and 0 <= nx < W and not out[ny][nx] and g[ny][nx] == ".":
-                out[ny][nx] = True
-                q.append((ny, nx))
-
-    def open_(y, x):
-        return not (0 <= x < W) or g[y][x] == "c" or (g[y][x] == "." and out[y][x])
-    for y in range(H):                                   # light from the left, shadow on the right
+    for y in range(H):                                   # cut the peak into bars
         for x in range(W):
-            if g[y][x] != "R":
+            if g[y][x] != "B":
                 continue
-            if open_(y, x - 1) and (x == 0 or g[y][x - 1] == "."):
-                g[y][x] = "L"
-            elif open_(y, x + 1) and (x == W - 1 or g[y][x + 1] == "."):
-                g[y][x] = "D"
-    g = [["." if c == "c" else c for c in row] for row in g]
+            c = CODE[x]
+            if c == "0" and y > 1:
+                g[y][x] = "."
+            elif c == "r":
+                g[y][x] = "R" if y < H - 3 else "D"
     g[0][C] = "H"
     return g
 
@@ -104,7 +89,7 @@ def svg(g):
             rects.append(f'<rect x="{x}" y="{y}" width="{run}" height="1" fill="#{r:02x}{gg:02x}{b:02x}"/>')
             x += run
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" shape-rendering="crispEdges">'
-            f'<title>Predarch</title>{"".join(rects)}</svg>\n')
+            f'<title>Archy47</title>{"".join(rects)}</svg>\n')
 
 
 def ansi(g):
@@ -133,7 +118,7 @@ if __name__ == "__main__":
     (HERE / "logo.ansi").write_text(ansi(g))
     for size, scale in ((64, 3), (256, 12), (512, 24)):
         png(g, HERE / f"logo-{size}.png", scale)
-    splash = HERE.parent / "plymouth" / "predarch"
+    splash = HERE.parent / "plymouth" / "archy47"
     png(g, splash / "logo.png", 8)
     dot_png(splash / "dot.png", 6)
     print("\n".join("".join(r) for r in g))

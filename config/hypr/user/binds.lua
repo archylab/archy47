@@ -70,12 +70,12 @@ end
 bind(M("S"),         hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send window to scratchpad")
 
--- Agent surface: drop-down area for AI agents, one split per agent (predarch-agent;
+-- Agent surface: drop-down area for AI agents, one split per agent (archy47-agent;
 -- rules in user/rules.lua). Super + Q closes the focused agent, Super + G tabs them.
 -- archpilot moves to Super + Shift + A (its installer picks that when Super + A is taken).
-bind(M("A"),             hl.dsp.exec_cmd("predarch-agent toggle"),  "Agents: show/hide the agent surface")
-bind(M("SHIFT + equal"), hl.dsp.exec_cmd("predarch-agent pick"),    "Agents: add an agent as a split (Super + Shift + +)")
-bind(M("ALT + A"),       hl.dsp.exec_cmd("predarch-agent shuffle"), "Agents: shuffle to the next agent (next tab when tabbed)")
+bind(M("A"),             hl.dsp.exec_cmd("archy47-agent toggle"),  "Agents: show/hide the agent surface")
+bind(M("SHIFT + equal"), hl.dsp.exec_cmd("archy47-agent pick"),    "Agents: add an agent as a split (Super + Shift + +)")
+bind(M("ALT + A"),       hl.dsp.exec_cmd("archy47-agent shuffle"), "Agents: shuffle to the next agent (next tab when tabbed)")
 
 -- Mouse ---------------------------------------------------------------------
 -- Plain clicks and scrolling are never bound, so apps keep the mouse.
@@ -92,8 +92,8 @@ bind(M("mouse:275"),         hl.dsp.focus({ workspace = "e-1" }),        "Previo
 
 -- Screenshots ---------------------------------------------------------------
 -- Copied to the clipboard and saved to ~/Pictures/Screenshots (also in the launcher).
-bind("Print",         hl.dsp.exec_cmd("predarch-screenshot area"), "Screenshot: capture area")
-bind("SHIFT + Print", hl.dsp.exec_cmd("predarch-screenshot full"), "Screenshot: fullscreen")
+bind("Print",         hl.dsp.exec_cmd("archy47-screenshot area"), "Screenshot: capture area")
+bind("SHIFT + Print", hl.dsp.exec_cmd("archy47-screenshot full"), "Screenshot: fullscreen")
 
 -- Session -------------------------------------------------------------------
 bind(M("CTRL + R"),  hl.dsp.reload_config(), "Reload Hyprland config")

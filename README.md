@@ -1,17 +1,25 @@
-<p align="center"><img src="branding/logo/logo.svg" width="96" alt="Predarch logo"></p>
+<p align="center"><img src="branding/logo/logo.svg" width="96" alt="Archy47 logo"></p>
 
-<h1 align="center">Predarch</h1>
-<p align="center"><b>Agentic Linux, for gamers and developers.</b></p>
+<h1 align="center">Archy47</h1>
+<p align="center"><b>The agentic Arch Linux.</b></p>
 
-<p align="center"><img src="docs/screenshots/desktop.png" alt="The Predarch desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
+<p align="center"><img src="docs/screenshots/desktop.png" alt="The Archy47 desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
 
-Predarch is Arch Linux with a fast, good-looking desktop (Hyprland and DankMaterialShell),
-AI assistants that can set your system up for you, and the drivers and tuning gaming
-laptops need. It installs on top of plain Arch in about three minutes, and everything
-after that is normal Arch: official packages, `pacman -Syu`.
+Archy47 is Arch Linux built around AI agents. Your assistants live one key away on the
+agent surface (Super+A), know where everything on the system is, and can change it for
+you, with every root change behind a password prompt you approve. Around them: a quiet,
+precise desktop (Hyprland and DankMaterialShell) in black and signal red.
+
+It runs on any x86_64 machine and installs on top of plain Arch in about three minutes;
+everything after that is normal Arch: official packages, `pacman -Syu`. Supported
+laptops are recognised and get their drivers automatically (see [Hardware](#hardware)).
+
+Archy47 is a fork of [Predarch](https://github.com/krnblds/predarch). The name and look
+are a nod to a certain bald, barcoded professional; the artwork is original, drawn
+from code in `branding/`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/krnblds/predarch/main/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/krnblds/archy47/main/get.sh | sh
 ```
 
 ## The look
@@ -33,8 +41,8 @@ motion that glides rather than bounces. Everything follows one accent colour.
   </tr>
 </table>
 
-Prefer the earlier pixel-font look, or the stock shell? `predarch-style pixel` or
-`predarch-style default`; `predarch-style elegant` brings this one back.
+Prefer the earlier pixel-font look, or the stock shell? `archy47-style pixel` or
+`archy47-style default`; `archy47-style elegant` brings this one back.
 
 ## Agentic
 
@@ -50,7 +58,7 @@ sunset") and the assistant does it, checks it works, and shows what it changed.
 - Prefer a fence? Switch archpilot to **Sandbox**: home folder only, no root.
 
 The same CLIs work in any terminal (`claude`, `codex`, `grok`, `agy`), and Claude Code
-and Codex are given Predarch's guide (`/usr/share/predarch/AGENTS.md`) so they know
+and Codex are given Archy47's guide (`/usr/share/archy47/AGENTS.md`) so they know
 where everything lives.
 
 ## What you get
@@ -76,11 +84,11 @@ apps, the terminal and code editors. Open **Theme** from the launcher, pick a
 wallpaper (Super+Y; each one is a theme), or:
 
 ```sh
-predarch-theme              # menu
-predarch-theme ocean        # crimson, ember, amber, forest, ocean, indigo, violet, rose, mono
-predarch-theme '#3b82f6'    # any colour
-predarch-theme wallpaper    # colours from your wallpaper
-predarch-theme light        # or dark, toggle
+archy47-theme              # menu
+archy47-theme ocean        # crimson, ember, amber, forest, ocean, indigo, violet, rose, mono
+archy47-theme '#3b82f6'    # any colour
+archy47-theme wallpaper    # colours from your wallpaper
+archy47-theme light        # or dark, toggle
 ```
 
 <p align="center"><img src="docs/screenshots/themes.png" alt="The same desktop in four themes: crimson, ember, violet and ocean" width="860"></p>
@@ -90,21 +98,26 @@ scenes. Each one leads with a colour, so picking a theme picks a wallpaper to ma
 
 ## A quiet boot
 
-No boot menu (hold Space, or Esc with GRUB, to see it), no scrolling text: the Predarch
+No boot menu (hold Space, or Esc with GRUB, to see it), no scrolling text: the Archy47
 splash, then the login screen. Works with systemd-boot and GRUB.
 
 ## Hardware
 
-| Laptop | Status |
-| --- | --- |
-| Predator Triton 500 SE (PT516-51s) | **Tested** |
-| More gaming laptops | In the works |
+Archy47 isn't tied to any machine. The installer reads the model from the firmware (DMI)
+and picks a hardware profile: a supported laptop gets its drivers and tuning, anything
+else gets the generic profile (the full desktop and the right drivers for Intel, AMD and
+NVIDIA graphics). `./install.sh --list-profiles` shows which one matches;
+`--profile NAME` picks one by hand.
 
-The tested profile adds fan control, thermal profiles and the Turbo key
+| Machine | Profile |
+| --- | --- |
+| Any PC or laptop | `generic` |
+| Predator Triton 500 SE (PT516-51s) | `predator-triton-500se`, **tested** (support carried over from Predarch) |
+
+The Predator profile adds fan control, thermal profiles and the Turbo key
 ([Linuwu-Sense](https://github.com/0x7375646F/Linuwu-Sense) driver, patched, built with DKMS),
 CPU power limits that follow the power mode, and hybrid Intel + NVIDIA graphics with
-`prime-run`. Other machines get the generic profile: the full desktop and the right drivers
-for Intel, AMD and NVIDIA graphics. `./install.sh --list-profiles` shows which one matches.
+`prime-run`.
 
 ## Install
 
@@ -114,31 +127,31 @@ for Intel, AMD and NVIDIA graphics. `./install.sh --list-profiles` shows which o
    Or by hand:
 
 ```sh
-git clone https://github.com/krnblds/predarch.git && cd predarch
+git clone https://github.com/krnblds/archy47.git && cd archy47
 ./install.sh --dry-run   # every step it would take; changes nothing
 ./install.sh
 ```
 
 It asks for your password and your git name and email, then runs unattended and shows one
-line per stage. Everything the commands print goes to a log in `~/.cache/predarch/`.
+line per stage. Everything the commands print goes to a log in `~/.cache/archy47/`.
 
 Options: `--gaming`, `--no-ai`, `--no-archpilot`, `--profile NAME`, `--yes`, `--dry-run`.
 
-Running it again updates Predarch. Files it replaces in `~/.config` are backed up to
-`~/.config/predarch-backup/<date>/`, and system files to `<file>.pre-predarch`.
+Running it again updates Archy47. Files it replaces in `~/.config` are backed up to
+`~/.config/archy47-backup/<date>/`, and system files to `<file>.pre-archy47`.
 
-**Moving to another disk:** running from a USB SSD and want Predarch on the internal drive?
+**Moving to another disk:** running from a USB SSD and want Archy47 on the internal drive?
 
 - `sudo tools/install-to-disk.sh /dev/nvme0n1` does a clean install there and carries your
   data over: keys, git and app logins, AI tool logins, projects, documents, Wi-Fi networks,
-  same user and password. Predarch installs itself on first login.
+  same user and password. Archy47 installs itself on first login.
 - `sudo tools/clone-to-disk.sh /dev/nvme0n1` copies the running system as it is instead.
 
 Both erase the target disk and leave the running system untouched.
 
 ## Your accounts stay yours
 
-Predarch contains no credentials or personal data. Sign in to the AI tools and GitHub
+Archy47 contains no credentials or personal data. Sign in to the AI tools and GitHub
 with your own accounts after installing.
 
 ## Repository
@@ -152,7 +165,7 @@ hardware/<profile>/   per laptop: profile.conf, install.sh, packages.txt, files/
 config/               ~/.config files: hypr, ghostty, fastfetch
 archpilot/            the AI setup assistant
 branding/             logo, wallpapers, boot splash, os-release
-shell/                Predarch Shell: the rebranded DMS UI, its widgets (overlay/) and build
+shell/                Archy47 Shell: the rebranded DMS UI, its widgets (overlay/) and build
 docs/screenshots/     the pictures in this README
 tools/                install-to-disk.sh, clone-to-disk.sh, test-vm.sh
 ```
@@ -163,7 +176,7 @@ tools/                install-to-disk.sh, clone-to-disk.sh, test-vm.sh
 sudo pacman -S gitleaks shellcheck qemu-desktop edk2-ovmf
 git config core.hooksPath .githooks   # blocks commits that contain secrets
 tools/test-vm.sh install              # fresh Arch VM, runs the installer in it
-tools/test-vm.sh gui                  # look at the result (login: predarch / predarch)
+tools/test-vm.sh gui                  # look at the result (login: archy47 / archy47)
 ```
 
 **Adding a laptop:** copy `hardware/predator-triton-500se` to `hardware/<model>`, set `NAME`,
@@ -176,6 +189,7 @@ container on every push.
 ## Licence
 
 MIT (see `LICENSE`). `hardware/predator-triton-500se/linuwu-sense.patch` is GPL-3.0, like
-the Linuwu-Sense driver. Predarch builds on Arch Linux, Hyprland and DankMaterialShell,
+the Linuwu-Sense driver. Archy47 builds on Arch Linux, Hyprland and DankMaterialShell,
 which are separate projects, and isn't affiliated with any laptop maker. Product names are
-used only to say which hardware has been tested.
+used only to say which hardware has been tested. Archy47 isn't affiliated with or endorsed
+by IO Interactive or the Hitman series.

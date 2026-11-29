@@ -30,7 +30,7 @@ collect_packages() {
     AuthenticAMD) PKGS+=(amd-ucode) ;;
   esac
 
-  local extra=$PREDARCH_ROOT/hardware/$PROFILE/packages.txt
+  local extra=$ARCHY47_ROOT/hardware/$PROFILE/packages.txt
   [[ -f $extra ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$extra")
 
   mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk '!seen[$0]++')

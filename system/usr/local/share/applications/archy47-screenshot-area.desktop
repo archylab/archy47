@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot: Capture Area
+Comment=Select part of the screen; copied to the clipboard and saved to Pictures
+Exec=/usr/local/bin/archy47-screenshot area
+Icon=applets-screenshooter
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;snip;region;print;

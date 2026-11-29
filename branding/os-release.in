@@ -1,6 +1,6 @@
-NAME="Predarch"
-PRETTY_NAME="Predarch"
-ID=predarch
+NAME="Archy47"
+PRETTY_NAME="Archy47"
+ID=archy47
 ID_LIKE=arch
 BUILD_ID=rolling
 VERSION="@VERSION@"
@@ -9,4 +9,4 @@ HOME_URL="@URL@"
 DOCUMENTATION_URL="@URL@#readme"
 SUPPORT_URL="@URL@/issues"
 BUG_REPORT_URL="@URL@/issues"
-LOGO=predarch
+LOGO=archy47

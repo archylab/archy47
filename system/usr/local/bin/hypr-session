@@ -1,15 +1,15 @@
 #!/bin/sh
-# Predarch session launcher, started by greetd.
+# Archy47 session launcher, started by greetd.
 #
 # Hybrid laptops: Hyprland renders on the integrated GPU (it drives the built-in
 # panel, best for battery) and also opens the NVIDIA GPU so ports wired to it
-# (often HDMI) work. The /dev/dri/predarch-* links come from
-# /etc/udev/rules.d/61-predarch-gpu.rules, written by the installer.
-if [ -e /dev/dri/predarch-igpu ]; then
-  if [ -e /dev/dri/predarch-dgpu ]; then
-    export AQ_DRM_DEVICES=/dev/dri/predarch-igpu:/dev/dri/predarch-dgpu
+# (often HDMI) work. The /dev/dri/archy47-* links come from
+# /etc/udev/rules.d/61-archy47-gpu.rules, written by the installer.
+if [ -e /dev/dri/archy47-igpu ]; then
+  if [ -e /dev/dri/archy47-dgpu ]; then
+    export AQ_DRM_DEVICES=/dev/dri/archy47-igpu:/dev/dri/archy47-dgpu
   else
-    export AQ_DRM_DEVICES=/dev/dri/predarch-igpu
+    export AQ_DRM_DEVICES=/dev/dri/archy47-igpu
   fi
 fi
 
