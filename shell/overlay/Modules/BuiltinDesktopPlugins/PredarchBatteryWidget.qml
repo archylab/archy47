@@ -68,10 +68,8 @@ Item {
                         required property int index
                         width: (bar.width - bar.spacing * (root.cells - 1)) / root.cells
                         height: 16
-                        radius: 0
-                        color: index < root.lit ? root.cellColor : "transparent"
-                        border.width: 1
-                        border.color: root.cellColor
+                        radius: 4
+                        color: index < root.lit ? root.cellColor : Theme.withAlpha(root.cellColor, 0.15)
                     }
                 }
             }

@@ -43,10 +43,10 @@ Item {
                 id: art
                 width: parent.height
                 height: parent.height
-                radius: 0
+                radius: 8
                 color: Theme.withAlpha(Theme.primary, 0.15)
                 border.width: 1
-                border.color: Theme.primary
+                border.color: Theme.withAlpha(Theme.primary, 0.35)
                 DIcon {
                     anchors.centerIn: parent
                     visible: cover.status !== Image.Ready
@@ -100,10 +100,10 @@ Item {
                             required property var modelData
                             width: 30
                             height: 30
-                            radius: 0
+                            radius: 8
                             color: hover.containsMouse ? Theme.primary : "transparent"
                             border.width: 1
-                            border.color: Theme.primary
+                            border.color: Theme.withAlpha(Theme.primary, 0.35)
                             opacity: modelData.on ? 1 : 0.4
                             DIcon {
                                 anchors.centerIn: parent

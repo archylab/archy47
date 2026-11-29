@@ -7,3 +7,47 @@ hl.config({
     resize_on_border = true,
   },
 })
+
+-- Tabs (Super + G groups windows into tabs): soft browser-style tabs instead of
+-- Hyprland's thin solid bars. Colours follow the theme: the accent and outline that
+-- DMS writes to dms/colors.lua, made translucent here.
+do
+  local accent, muted = "94cdf7", "8b9198"
+  local f = io.open(os.getenv("HOME") .. "/.config/hypr/dms/colors.lua")
+  if f then
+    local s = f:read("*a")
+    f:close()
+    accent = s:match('groupbar%s*=%s*{%s*col%s*=%s*{%s*active%s*=%s*"rgb%((%x+)%)"') or accent
+    muted = s:match('groupbar%s*=%s*{.-inactive%s*=%s*"rgb%((%x+)%)"') or muted
+  end
+  hl.config({
+    group = {
+      groupbar = {
+        enabled = true,
+        gradients = true,            -- tab backgrounds
+        height = 22,
+        indicator_height = 0,        -- no underline; the tint marks the active tab
+        font_family = "JetBrainsMono Nerd Font",
+        font_size = 11,
+        font_weight_active = "semibold",
+        font_weight_inactive = "normal",
+        text_padding = 10,
+        gradient_rounding = 8,
+        gradient_round_only_edges = false,
+        gaps_in = 4,
+        gaps_out = 4,
+        keep_upper_gap = false,
+        middle_click_close = true,   -- middle-click a tab to close it
+        scrolling = true,            -- scroll over the tabs to switch
+        col = {
+          active = "rgba(" .. accent .. "55)",
+          inactive = "rgba(" .. muted .. "1f)",
+          locked_active = "rgba(" .. accent .. "55)",
+          locked_inactive = "rgba(" .. muted .. "1f)",
+        },
+        text_color = "rgb(" .. accent .. ")",
+        text_color_inactive = "rgba(" .. muted .. "dd)",
+      },
+    },
+  })
+end

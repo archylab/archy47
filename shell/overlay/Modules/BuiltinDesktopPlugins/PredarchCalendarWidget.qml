@@ -63,7 +63,7 @@ Item {
                     readonly property bool isToday: day === root.today.getDate()
                     width: grid.cell
                     height: grid.cell
-                    radius: 0
+                    radius: width / 2
                     color: isToday ? Theme.primary : "transparent"
                     StyledText {
                         anchors.centerIn: parent

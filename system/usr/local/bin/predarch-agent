@@ -1,0 +1,102 @@
+#!/bin/sh
+# Predarch agent surface: a drop-down area for AI agents (Super + `), each agent a split.
+#   predarch-agent             run the default agent (used inside a console window)
+#   predarch-agent run <cmd>   run that agent (used inside a console window)
+#   predarch-agent toggle      show/hide the surface (starts the default agent if empty)
+#   predarch-agent pick        choose an agent from a menu and add it as a split
+#   predarch-agent add <cmd>   add that agent as a split (e.g. claude, codex, agy, grok)
+#   predarch-agent shuffle     focus the next agent on the surface (next tab when tabbed)
+#   predarch-agent set <cmd>   choose the default agent
+#   predarch-agent show        print the default agent
+#   predarch-agent restart     close every agent window on the surface
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/predarch/agent"
+
+# Installed agents, one "command:Name" per line, in preference order.
+installed() {
+  while IFS=: read -r cmd name; do
+    command -v "$cmd" >/dev/null 2>&1 && printf '%s:%s\n' "$cmd" "$name"
+  done <<EOF
+claude:Claude Code
+codex:Codex
+agy:Antigravity
+grok:Grok
+opencode:OpenCode
+EOF
+}
+
+default_agent() {
+  if [ -s "$conf" ]; then head -n1 "$conf"; return; fi
+  installed | head -n1 | cut -d: -f1
+}
+
+count() { hyprctl clients | grep -c 'class: predarch\.agent$'; }
+shown() { hyprctl monitors | grep -q 'special workspace: special:agent'; }
+show_surface() { hyprctl dispatch 'hl.dsp.workspace.toggle_special("agent")' >/dev/null; }
+
+# New console window; the window rule puts it on special:agent, which shows the surface.
+launch() {
+  setsid -f ghostty --class=predarch.agent --gtk-single-instance=false \
+    -e predarch-agent run "$1" >/dev/null 2>&1
+}
+
+case "$1" in
+  set)
+    shift
+    [ -n "$1" ] || { echo "usage: predarch-agent set <command>" >&2; exit 1; }
+    mkdir -p "$(dirname "$conf")" && printf '%s\n' "$*" > "$conf"
+    echo "default agent: $*"
+    ;;
+  show) default_agent ;;
+  toggle)
+    if [ "$(count)" -gt 0 ]; then show_surface; else launch "$(default_agent)"; fi
+    ;;
+  add)
+    [ -n "$2" ] || { echo "usage: predarch-agent add <command>" >&2; exit 1; }
+    # Bring a hidden surface up first, so the new split lands beside the others.
+    if [ "$(count)" -gt 0 ] && ! shown; then show_surface; fi
+    launch "$2"
+    ;;
+  pick)
+    list=$(installed)
+    [ -n "$list" ] || { notify-send "Agents" "No AI agents installed"; exit 1; }
+    items=$(printf '%s\n' "$list" | while IFS=: read -r cmd name; do printf '%s  (%s)\n' "$name" "$cmd"; done)
+    if [ "$(printf '%s\n' "$list" | wc -l)" -gt 1 ]; then
+      items="$items
+All agents  (all)"
+    fi
+    choice=$(printf '%s\n' "$items" | dms dmenu -p "Add agent:") || exit 0
+    agent=$(printf '%s' "$choice" | sed -n 's/.*(\(.*\))$/\1/p')
+    case "$agent" in
+      "") exit 0 ;;
+      all) printf '%s\n' "$list" | cut -d: -f1 | while read -r cmd; do "$0" add "$cmd"; sleep 0.5; done ;;
+      *) "$0" add "$agent" ;;
+    esac
+    ;;
+  shuffle)
+    [ "$(count)" -gt 0 ] || exit 0
+    shown || show_surface
+    # Tabbed (Super + G): next tab. Split: next window.
+    if hyprctl activewindow | grep -q '^[[:space:]]*grouped: [0-9a-f]\{4,\}'; then
+      hyprctl dispatch 'hl.dsp.group.next()' >/dev/null
+    else
+      hyprctl dispatch 'hl.dsp.window.cycle_next()' >/dev/null
+    fi
+    ;;
+  restart) pkill -f -- '--class=predarch.agent' && echo 'agent windows closed' ;;
+  run|"")
+    agent=${2:-$(default_agent)}
+    cd "$HOME" || exit
+    if [ -z "$agent" ]; then
+      echo "No AI agent found. Install one (claude, codex, agy, grok, opencode),"
+      echo "or pick one with: predarch-agent set <command>"
+    else
+      # Tab/window title: the agent's name (agents that set their own title override it).
+      name=$(installed | grep "^$agent:" | cut -d: -f2)
+      printf '\033]2;%s\007' "${name:-$agent}"
+      sh -c "$agent"
+      echo; echo "[$agent exited. Type 'predarch-agent run $agent' to start it again.]"
+    fi
+    exec "${SHELL:-/bin/bash}"
+    ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

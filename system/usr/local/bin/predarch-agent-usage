@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Print AI agent plan usage as JSON, for the Predarch agents panel.
+
+Reads only local files:
+  Claude Code  ~/.cache/predarch/agents/claude.json (written by predarch-agent-statusline)
+  Codex        rate_limits in the newest ~/.codex/sessions/**/rollout-*.jsonl
+  Antigravity  `agy -p /usage` (cached 5 min)
+  Grok         "billing: fetched credits config" in ~/.grok/logs/unified.jsonl (as of its last start)
+"""
+import glob, json, os, shutil, time
+
+HOME = os.path.expanduser("~")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "predarch", "agents")
+now = time.time()
+
+
+def ts(v):
+    """resets_at may be epoch seconds or an ISO string."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return int(v)
+    try:
+        from datetime import datetime
+        return int(datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def meter(label, pct, resets):
+    r = ts(resets)
+    if r is not None and r < now:  # window already reset since we last saw it
+        pct, r = 0, None
+    return {"label": label, "percent": round(float(pct or 0), 1), "resetsAt": r}
+
+
+def window_label(minutes):
+    if not minutes:
+        return "Limit"
+    if minutes % 10080 == 0:
+        return "Weekly"
+    if minutes % 1440 == 0:
+        return f"{minutes // 1440}-day"
+    if minutes % 60 == 0:
+        return f"{minutes // 60}-hour"
+    return f"{minutes}-min"
+
+
+def claude():
+    if not shutil.which("claude") and not os.path.isdir(os.path.join(HOME, ".claude")):
+        return None
+    a = {"id": "claude", "name": "Claude Code", "command": "claude", "meters": [], "updated": None,
+         "note": "Open Claude Code once to load your limits"}
+    try:
+        with open(os.path.join(CACHE, "claude.json")) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return a
+    rl = d.get("rate_limits") or {}
+    for key, label in (("five_hour", "Session (5-hour)"), ("seven_day", "Weekly"),
+                       ("seven_day_opus", "Weekly (Opus)"), ("seven_day_sonnet", "Weekly (Sonnet)"),
+                       ("spend_limit", "Extra usage")):
+        if rl.get(key):
+            a["meters"].append(meter(label, rl[key].get("used_percentage"), rl[key].get("resets_at")))
+    a["updated"] = d.get("updated")
+    a["note"] = "" if a["meters"] else a["note"]
+    return a
+
+
+def codex():
+    root = os.path.join(HOME, ".codex")
+    if not shutil.which("codex") and not os.path.isdir(root):
+        return None
+    a = {"id": "codex", "name": "Codex", "command": "codex", "meters": [], "updated": None,
+         "note": "Use Codex once to load your limits"}
+    files = sorted(glob.glob(os.path.join(root, "sessions", "*", "*", "*", "rollout-*.jsonl*")),
+                   key=os.path.getmtime, reverse=True)[:5]
+    for path in files:
+        rl = None
+        try:
+            if path.endswith(".zst"):
+                continue
+            opener = open
+            if path.endswith(".gz"):
+                import gzip
+                opener = gzip.open
+            with opener(path, "rt", errors="replace") as f:
+                for line in f:
+                    if '"rate_limits"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    p = o.get("payload") or o
+                    if isinstance(p, dict) and p.get("rate_limits"):
+                        rl = p["rate_limits"]
+        except OSError:
+            continue
+        if rl:
+            for key in ("primary", "secondary"):
+                w = rl.get(key)
+                if w:
+                    a["meters"].append(meter(window_label(w.get("window_minutes")),
+                                             w.get("used_percent"), w.get("resets_at")))
+            a["updated"] = int(os.path.getmtime(path))
+            a["note"] = ""
+            break
+    return a
+
+
+def antigravity():
+    """`agy -p /usage` prints one tab-separated row per limit (no model turn, ~3 s).
+    Cached for 5 minutes so the bar's once-a-minute refresh stays cheap."""
+    agy = shutil.which("agy") or os.path.join(HOME, ".local", "bin", "agy")
+    if not os.access(agy, os.X_OK):
+        return None
+    a = {"id": "antigravity", "name": "Antigravity", "command": "agy", "meters": [], "updated": None,
+         "note": "Couldn't read limits. Sign in by running agy once"}
+    path = os.path.join(CACHE, "antigravity.json")
+    rows, updated = None, None
+    try:
+        with open(path) as f:
+            c = json.load(f)
+        if now - c["updated"] < 300:
+            rows, updated = c["rows"], c["updated"]
+    except (OSError, ValueError, KeyError):
+        pass
+    if rows is None:
+        import subprocess
+        try:
+            out = subprocess.run([agy, "-p", "/usage", "--print-timeout", "20s"], cwd=HOME,
+                                 capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        rows = [l.split("\t") for l in out.splitlines() if l.count("\t") >= 3]
+        updated = int(now)
+        if rows:
+            os.makedirs(CACHE, exist_ok=True)
+            with open(path, "w") as f:
+                json.dump({"updated": updated, "rows": rows}, f)
+    for group, kind, remaining, reset in (r[:4] for r in rows):
+        try:
+            used = 100 - float(remaining.strip().rstrip("%"))
+        except ValueError:
+            continue
+        kind = kind.replace(" Limit Remaining", "").replace("Five Hour", "5-hour")
+        r = ts(reset.strip())
+        a["meters"].append(meter(f"{group} · {kind}", used, r if r and r > 0 else None))
+    if a["meters"]:
+        a["updated"], a["note"] = updated, ""
+    return a
+
+
+def grok():
+    if not shutil.which("grok") and not os.path.isdir(os.path.join(HOME, ".grok")):
+        return None
+    a = {"id": "grok", "name": "Grok", "command": "grok", "meters": [], "updated": None,
+         "note": "Open grok once to load your limits"}
+    # Grok logs its billing config each time it starts:
+    #   {"ts": ..., "msg": "billing: fetched credits config",
+    #    "ctx": {"config": {"creditUsagePercent": 1.0, "currentPeriod": {"type": ..., "end": ...}}}}
+    # The newest such line, across the current and any rotated logs, is the latest reading.
+    logs = sorted(glob.glob(os.path.join(HOME, ".grok", "logs", "*.jsonl*")), key=os.path.getmtime, reverse=True)
+    for path in logs:
+        last = None
+        try:
+            with open(path, errors="replace") as f:
+                for line in f:
+                    if "billing: fetched credits config" in line:
+                        last = line
+        except OSError:
+            continue
+        if not last:
+            continue
+        try:
+            d = json.loads(last)
+            cfg = d["ctx"]["config"]
+            period = cfg.get("currentPeriod") or {}
+            kind = (period.get("type") or "").removeprefix("USAGE_PERIOD_TYPE_").capitalize() or "Usage"
+            a["meters"].append(meter(kind, cfg.get("creditUsagePercent"), period.get("end") or cfg.get("billingPeriodEnd")))
+            a["updated"] = ts(d.get("ts"))
+            tier = d["ctx"].get("subscriptionTier")
+            a["note"] = ""
+            if tier:
+                a["name"] = f"Grok ({tier})"
+        except (ValueError, KeyError, TypeError):
+            continue
+        break
+    return a
+
+
+agents = [a for a in (claude(), codex(), antigravity(), grok()) if a]
+peak = max((m["percent"] for a in agents for m in a["meters"]), default=None)
+print(json.dumps({"agents": agents, "peak": peak, "now": int(now)}))

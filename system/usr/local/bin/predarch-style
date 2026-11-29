@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """predarch-style: apply a Predarch Shell look.
 
-    predarch-style pixel     square corners, pixel fonts, 1px accent outlines, snappy motion, no dock
+    predarch-style pixel     pixel fonts, 12px rounded corners, a clean bar (no nested outlines),
+                             the Agents panel in the bar, snappy motion, no dock
     predarch-style default   back to the stock shell look
 
 Outlines use the theme's accent colour, so this works with any `predarch-theme` colour.
@@ -19,9 +20,9 @@ SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "d
 
 PIXEL = {
     "top": {
-        # Square everything: popups, cards, buttons, windows.
+        # Rounded everything, one radius: popups, cards, buttons, desktop widgets.
         "radiusMode": "fixed",
-        "fixedRadius": 0,
+        "fixedRadius": 12,
         # Pixel fonts (ttf-terminus-nerd, ttf-3270-nerd).
         "fontFamily": "Terminess Nerd Font Propo",
         "monoFontFamily": "Terminess Nerd Font Mono",
@@ -30,32 +31,29 @@ PIXEL = {
         # Crisp 1px accent outline on every panel instead of soft shadows.
         "blurBorderEnabled": True,
         "blurBorderColor": "primary",
-        "blurBorderOpacity": 100,
+        "blurBorderOpacity": 1.0,       # 0..1
         "m3ElevationEnabled": False,
         "popoutElevationEnabled": False,
         "notificationPopupShadowEnabled": False,
         "enableRippleEffects": False,
         "animationDuration": 120,
-        # Windows: square, 2px border (accent colour when focused).
-        "hyprlandLayoutRadiusOverride": 0,
+        # Windows: 12px corners like the shell, 2px border (accent colour when focused).
+        "hyprlandLayoutRadiusOverride": 12,
         "hyprlandLayoutBorderSize": 2,
     },
     "bar": {
         "squareCorners": True,
         "gothCornersEnabled": False,
-        "widgetStyle": "segments",
-        "widgetOutlineEnabled": True,
-        "widgetOutlineColor": "primary",
-        "widgetOutlineOpacity": 1,
-        "widgetOutlineThickness": 1,
-        "borderEnabled": True,
-        "borderColor": "primary",
-        "borderOpacity": 1,
-        "borderThickness": 1,
+        # Soft pills on a borderless bar: no outline around the bar and every widget.
+        "widgetStyle": "pills",
+        "widgetOutlineEnabled": False,
+        "borderEnabled": False,
         "shadowIntensity": 0,
         "spacing": 6,
         "widgetPadding": 10,
     },
+    # Bar widgets added to the right side (before the CPU widget) if missing.
+    "bar_add": ["predarchAgents"],
     "dock": {
         "enabled": False,             # no dock in Predarch; the style still applies if turned on
         "smartAutoHide": True,        # hides when a window would overlap it
@@ -72,7 +70,7 @@ PIXEL = {
 DEFAULT = {
     "top": {"radiusMode": "scale", "fixedRadius": 16, "fontFamily": "Google Sans Flex",
             "monoFontFamily": "Fira Code", "displayFontFamily": "DM Serif Display", "fontScale": 1.0,
-            "blurBorderEnabled": False, "blurBorderColor": "outline", "blurBorderOpacity": 35,
+            "blurBorderEnabled": False, "blurBorderColor": "outline", "blurBorderOpacity": 0.35,
             "m3ElevationEnabled": True, "popoutElevationEnabled": True,
             "notificationPopupShadowEnabled": True, "enableRippleEffects": True,
             "animationDuration": 250, "hyprlandLayoutRadiusOverride": -1, "hyprlandLayoutBorderSize": -1},
@@ -112,9 +110,13 @@ def apply(preset):
         time.sleep(1)   # let the shell save before the file is edited
     data = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
     if not live:
-        data.update({k: (v / 100 if k == "blurBorderOpacity" else v) for k, v in preset["top"].items()})
+        data.update(preset["top"])
     if "barConfigs" in data:
         data["barConfigs"] = merged(data["barConfigs"], preset["bar"])
+        right = data["barConfigs"][0].setdefault("rightWidgets", [])
+        for w in preset.get("bar_add", []):
+            if w not in right:
+                right.insert(right.index("cpuUsage") if "cpuUsage" in right else 0, w)
     else:
         print("predarch-style: no bar config yet; bar style applies after the shell's first start "
               "(run predarch-style again then)", file=sys.stderr)

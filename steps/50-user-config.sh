@@ -16,7 +16,9 @@ install_user_config() {
   [[ -d $backup ]] && info "replaced files backed up to ${backup/#$HOME/\~}"
 
   init_theme
+  init_shell_style
   link_agent_guides
+  init_agent_statusline
   # Folders open in the File Manager (COSMIC Files).
   [[ $DRY_RUN = 0 ]] && has_cmd xdg-mime \
     && run xdg-mime default com.system76.CosmicFiles.desktop inode/directory
@@ -63,6 +65,61 @@ PY
   /usr/local/bin/predarch-theme crimson >/dev/null 2>&1 || true
   /usr/local/bin/predarch-theme dark >/dev/null 2>&1 || true
   info "theme: Crimson, dark"
+}
+
+# Predarch's look for the shell (predarch-style pixel: rounded corners, clean bar, the
+# Agents panel), applied once per style version so later changes in Shell settings
+# stick. The marker is a separate file because DMS drops unknown keys from settings.json.
+# A first install has no bar yet; predarch-session applies the style at first login.
+SHELL_STYLE=1
+init_shell_style() {
+  local marker=$HOME/.config/predarch/shell-style
+  [[ $(cat "$marker" 2>/dev/null) -ge $SHELL_STYLE ]] 2>/dev/null && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would apply the Predarch shell style (version $SHELL_STYLE)"
+    return 0
+  fi
+  # Turn the Agents bar plugin on (config/dms/plugins/AgentsPanel).
+  python3 - "$HOME/.config/dms/plugin_settings.json" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+try:
+    d = json.load(open(p))
+except (OSError, ValueError):
+    d = {}
+d.setdefault("predarchAgents", {})["enabled"] = True
+os.makedirs(os.path.dirname(p), exist_ok=True)
+json.dump(d, open(p, "w"), indent=2)
+PY
+  if [[ -f $HOME/.config/dms/settings.json ]]; then
+    /usr/local/bin/predarch-style pixel >/dev/null 2>&1 || warn "couldn't apply the shell style; run predarch-style pixel"
+  fi
+  mkdir -p "${marker%/*}" && echo "$SHELL_STYLE" > "$marker"
+  info "shell style: rounded corners, clean bar, Agents panel"
+}
+
+# Claude Code reports its plan limits only to its status line; Predarch's status line
+# saves them for the Agents panel. Set it only when the user has none of their own.
+init_agent_statusline() {
+  local settings=$HOME/.claude/settings.json
+  has_cmd claude || [[ -d $HOME/.claude ]] || return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would set Claude Code's status line to predarch-agent-statusline (if unset)"
+    return 0
+  fi
+  python3 - "$settings" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+try:
+    d = json.load(open(p))
+except (OSError, ValueError):
+    d = {}
+if "statusLine" in d:
+    sys.exit(0)
+d["statusLine"] = {"type": "command", "command": "/usr/local/bin/predarch-agent-statusline"}
+os.makedirs(os.path.dirname(p), exist_ok=True)
+json.dump(d, open(p, "w"), indent=2)
+PY
 }
 
 # Point the AI command-line tools at the Predarch guide, in a marked block so the

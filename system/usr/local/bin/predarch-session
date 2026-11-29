@@ -15,7 +15,7 @@ done
 # fall back to hyprpolkitagent so pkexec still works.
 [ "$shell_up" = 1 ] || systemctl --user start hyprpolkitagent.service 2>/dev/null
 
-# First login: the Predarch pixel look (fonts, square corners, accent outlines).
+# First login: the Predarch look (pixel fonts, rounded corners, clean bar, Agents panel).
 if [ "$shell_up" = 1 ] && [ ! -e "$state/style-set" ]; then
   predarch-style pixel >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
 fi

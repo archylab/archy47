@@ -81,10 +81,10 @@ Item {
                         required property int index
                         width: 12
                         height: 8
-                        radius: 0
+                        radius: 8
                         color: index < blocks.done ? Theme.primary : "transparent"
                         border.width: 1
-                        border.color: Theme.primary
+                        border.color: Theme.withAlpha(Theme.primary, 0.35)
                     }
                 }
             }

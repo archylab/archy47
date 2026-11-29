@@ -157,6 +157,8 @@ for p in ui.rglob("*.qml"):
 #    registered next to the built-in clock and system monitor. Pixel style via PixelPanel.
 WIDGETS = [
     # id, name, icon, description, width, height
+    ("predarchAgentUsage", "Agent Usage", "smart_toy", "Plan limits for Claude, Codex, Antigravity and Grok", 320, 300),
+    ("predarchClock", "Clock", "schedule", "Big time, the date, and the day as 24 hour cells", 300, 170),
     ("predarchWeather", "Weather", "partly_cloudy_day", "Current weather, big pixel temperature", 300, 170),
     ("predarchMedia", "Now Playing", "music_note", "Track, artist, pixel cover art and controls", 340, 150),
     ("predarchCalendar", "Calendar", "calendar_month", "This month with today filled in", 300, 260),
@@ -197,5 +199,16 @@ patch("Modules/DesktopWidgetLayer.qml",
       'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor"',
       'inst.widgetType === "desktopClock" || inst.widgetType === "systemMonitor" || inst.widgetType.startsWith("predarch")',
       count=2)
+
+# Predarch's own clock (PredarchClockWidget) replaces upstream's on the desktop. Upstream's
+# DClockWidget stays registered for the lock screen and greeter only, so it drops out of
+# the desktop widget picker; existing desktop instances keep rendering.
+patch("Services/DesktopWidgetRegistry.qml",
+      '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n',
+      '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n            lockOnly: true,\n')
+
+# Shortcut hints shown while the agent surface (Super + `) is open
+# (shell/overlay/Modules/PredarchAgentHints.qml).
+patch("DMSShell.qml", "    DesktopWidgetLayer {}\n", "    DesktopWidgetLayer {}\n\n    PredarchAgentHints {}\n")
 
 print(f"rebrand: {len(set(done))} files patched")

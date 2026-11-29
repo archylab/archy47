@@ -43,6 +43,7 @@ bind(M("C"),         hl.dsp.window.center(),                         "Center flo
 bind(M("J"),         hl.dsp.layout("togglesplit"),                   "Toggle split direction")
 bind(M("G"),         hl.dsp.group.toggle(),                          "Group windows into tabs")
 bind(M("ALT + G"),   hl.dsp.group.next(),                            "Next tab in group")
+bind(M("ALT + SHIFT + G"), hl.dsp.group.prev(),                      "Previous tab in group")
 bind("ALT + Tab", function()
   hl.dispatch(hl.dsp.window.cycle_next())
   hl.dispatch(hl.dsp.window.bring_to_top())
@@ -68,6 +69,12 @@ for i = 1, 10 do
 end
 bind(M("S"),         hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send window to scratchpad")
+
+-- Agent surface: drop-down area for AI agents, one split per agent (predarch-agent;
+-- rules in user/rules.lua). Super + Q closes the focused agent, Super + G tabs them.
+bind(M("grave"),         hl.dsp.exec_cmd("predarch-agent toggle"),  "Agents: show/hide the agent surface")
+bind(M("SHIFT + grave"), hl.dsp.exec_cmd("predarch-agent pick"),    "Agents: add an agent as a split (or all of them)")
+bind(M("ALT + grave"),   hl.dsp.exec_cmd("predarch-agent shuffle"), "Agents: shuffle to the next agent")
 
 -- Mouse ---------------------------------------------------------------------
 -- Plain clicks and scrolling are never bound, so apps keep the mouse.

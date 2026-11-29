@@ -10,6 +10,7 @@ hl.config({
   },
   decoration = {
     rounding_power = 2,
+    dim_special = 0.45,  -- dim the desktop behind the agent surface and scratchpad
     active_opacity = 1.0,
     inactive_opacity = 0.92,
     shadow = { enabled = true, range = 30, render_power = 4, offset = "0 5", color = "rgba(00000070)" },

@@ -89,7 +89,8 @@ install_system() {
     fi
     rm -rf "$shell_tmp"
   fi
-  for f in predarch-screenshot predarch-theme predarch-session predarch-shell predarch-style; do
+  for f in predarch-screenshot predarch-theme predarch-session predarch-shell predarch-style \
+           predarch-agent predarch-agent-usage predarch-agent-statusline; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done
   for f in "$PREDARCH_ROOT"/system/usr/local/share/applications/*.desktop; do
