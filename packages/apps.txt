@@ -3,3 +3,19 @@
 geary                  # email (GTK, so it follows the system theme)
 openai-codex           # Codex CLI
 github-cli             # gh
+
+# Terminal tools (from Omarchy's defaults)
+neovim
+lazygit
+ripgrep
+fd
+fzf
+zoxide
+eza
+bat
+
+# Viewers
+mpv                    # Video Player
+imv                    # Image Viewer
+evince                 # Document Viewer
+gnome-calculator       # Calculator

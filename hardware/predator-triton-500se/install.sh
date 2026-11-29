@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Acer Predator Triton 500 SE (PT516-51s): PredatorSense features on Linux.
+# Predator Triton 500 SE (PT516-51s): fan control, thermal profiles and the Turbo key.
 #   * linuwu_sense driver (fans, RGB, thermal profiles, Turbo key), Predarch-patched, via DKMS
 #   * predator-power: CPU power limits that follow the power mode, plus a fan boost when hot
 
@@ -48,7 +48,7 @@ install_linuwu_sense() {
     if cmp -s "$v/src/linuwu_sense.c" "$src/src/linuwu_sense.c"; then
       installed=${v%/}; installed=${installed##*/linuwu-sense-}
       if grep -q installed <<<"$(dkms status "linuwu-sense/$installed" 2>/dev/null)"; then
-        ok "linuwu_sense already installed from the same source (linuwu-sense/$installed)"
+        info "linuwu_sense already installed from the same source (linuwu-sense/$installed)"
         rm -rf "${src%/src}"
         return 0
       fi
@@ -65,7 +65,7 @@ install_linuwu_sense() {
   as_root cp -r "$src" "/usr/src/linuwu-sense-$LINUWU_VERSION"
   as_root dkms install "linuwu-sense/$LINUWU_VERSION"
   rm -rf "${src%/src}"
-  ok "linuwu_sense built for $(uname -r); DKMS rebuilds it on kernel updates"
+  info "linuwu_sense built for $(uname -r); DKMS rebuilds it on kernel updates"
 }
 
 profile_install() {
@@ -90,8 +90,8 @@ profile_install() {
   as_root systemctl enable linuwu_sense.service predator-power.service
 
   if [[ ! -d /opt/damx ]]; then
-    info "Optional: DAMX (Div Acer Manager Max) gives a PredatorSense-style GUI for fans,"
+    info "Optional: DAMX gives a graphical app for fans, RGB and power modes."
     info "RGB and power modes. Predarch doesn't bundle it; its runtime libraries are installed."
   fi
-  ok "Predator Triton 500 SE set up (reboot to load the driver with its options)"
+  ok "fans, thermal profiles, Turbo key, power limits"
 }

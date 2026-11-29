@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run once when the Predarch desktop starts (from ~/.config/hypr/user/autostart.lua).
+
+# Password dialogs for pkexec, so assistants (and you) can make approved system changes.
+systemctl --user start hyprpolkitagent.service 2>/dev/null
+
+# First login: a Predarch wallpaper, once DankMaterialShell is up.
+marker="${XDG_STATE_HOME:-$HOME/.local/state}/predarch/wallpaper-set"
+if [ ! -e "$marker" ]; then
+  for _ in $(seq 1 30); do
+    current=$(dms ipc call wallpaper get 2>/dev/null) && break
+    sleep 1
+  done
+  if [ -z "$current" ]; then
+    dms ipc call wallpaper set /usr/share/backgrounds/predarch/predarch-crimson.png >/dev/null 2>&1
+  fi
+  mkdir -p "${marker%/*}" && touch "$marker"
+fi

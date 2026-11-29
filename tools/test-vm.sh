@@ -3,6 +3,7 @@
 #
 #   tools/test-vm.sh install   fresh Arch VM, copy this repo in, run ./install.sh
 #   tools/test-vm.sh gui       boot the VM with a window (after install)
+#   tools/test-vm.sh frames    boot headless and screenshot it twice a second (boot check)
 #   tools/test-vm.sh ssh       shell into the running VM
 #   tools/test-vm.sh stop      power the VM off
 #   tools/test-vm.sh reset     delete the VM disk (the downloaded image is kept)
@@ -90,7 +91,8 @@ start_vm() {
     seed=$(write_seed)
     python3 -m http.server -b 127.0.0.1 -d "$seed" "$SEED_PORT" >/dev/null 2>&1 &
     seed_pid=$!
-    args+=(-display none -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$SEED_PORT/")
+    # Same GPU as the gui and frames modes, so the initramfs gets the right graphics driver.
+    args+=(-device virtio-vga -display none -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$SEED_PORT/")
   else
     args+=(-device virtio-vga-gl -display "gtk,gl=on,grab-on-hover=off")
   fi
@@ -98,7 +100,7 @@ start_vm() {
   qemu-system-x86_64 -name Predarch-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$VARS" \
-    -drive file="$DISK",format=qcow2,if=virtio,discard=unmap \
+    -drive file="$DISK",format=qcow2,if=none,id=hd0,discard=unmap -device virtio-blk-pci,drive=hd0,bootindex=0 \
     -device qemu-xhci -device usb-tablet \
     -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
     -audiodev none,id=snd0 \
@@ -146,9 +148,55 @@ cmd_install() {
   ok "installed. Boot it with a window: tools/test-vm.sh gui"
 }
 
+# Boot without a window and save what the screen shows, twice a second, as PNGs.
+cmd_frames() {
+  need
+  [[ -f $DISK ]] || die "no VM yet: tools/test-vm.sh install"
+  running && die "the VM is already running (tools/test-vm.sh stop)"
+  local out=$VM_DIR/frames mon=$VM_DIR/monitor.sock secs=${FRAME_SECONDS:-45}
+  rm -rf "$out"; mkdir -p "$out"
+  qemu-system-x86_64 -name Predarch-test -enable-kvm -machine q35 -cpu host -smp "$CPUS" -m "$RAM" \
+    -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
+    -drive file="$DISK",format=qcow2,if=none,id=hd0 -device virtio-blk-pci,drive=hd0,bootindex=0 \
+    -device virtio-vga -display none \
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
+    -monitor "unix:$mon,server,nowait" -pidfile "$PIDFILE" -daemonize
+  step "Recording the boot"
+  python3 - "$mon" "$out" "$secs" <<'PY'
+import socket, sys, time, zlib, struct, os
+mon, out, secs = sys.argv[1], sys.argv[2], float(sys.argv[3])
+def png(ppm, dst):
+    data = open(ppm, "rb").read()
+    parts = data.split(maxsplit=4)              # P6 width height maxval pixels
+    w, h, raw = int(parts[1]), int(parts[2]), parts[4]
+    rows = b"".join(b"\0" + raw[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    open(dst, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                          + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+s = socket.socket(socket.AF_UNIX); s.connect(mon); s.settimeout(2)
+t0, n, last = time.time(), 0, None
+while time.time() - t0 < secs:
+    ppm = f"{out}/f.ppm"
+    s.sendall(f"screendump {ppm}\n".encode())
+    time.sleep(0.5)
+    try:
+        s.recv(65536)
+        cur = open(ppm, "rb").read()
+        if cur != last:                         # keep only frames that changed
+            png(ppm, f"{out}/{n:03d}-{time.time() - t0:05.1f}s.png"); last = cur; n += 1
+    except (OSError, ValueError, IndexError):
+        pass
+os.remove(f"{out}/f.ppm") if os.path.exists(f"{out}/f.ppm") else None
+print(n)
+PY
+  stop_vm
+  ok "frames in $out"
+}
+
 case ${1:-} in
   install) cmd_install ;;
   gui)     need; [[ -f $DISK ]] || die "no VM yet: tools/test-vm.sh install"; start_vm gui ;;
+  frames)  cmd_frames ;;
   ssh)     shift; ssh_vm -t "$@" ;;
   stop)    stop_vm ;;
   reset)   stop_vm; rm -f "$DISK" "$VARS"; ok "VM disk deleted" ;;

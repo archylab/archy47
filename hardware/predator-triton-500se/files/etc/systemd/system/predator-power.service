@@ -1,5 +1,5 @@
 [Unit]
-Description=CPU power limits that follow the Acer power mode
+Description=CPU power limits that follow the power mode
 After=systemd-modules-load.service
 
 [Service]

@@ -17,7 +17,6 @@ ghostty
 thunar
 gvfs
 file-roller
-firefox
 fastfetch
 btop
 

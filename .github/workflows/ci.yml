@@ -17,9 +17,11 @@ jobs:
           shellcheck --version
           shellcheck -x -s bash install.sh lib/*.sh steps/*.sh hardware/*/install.sh \
             hardware/*/profile.conf tools/*.sh archpilot/install.sh
-          python3 -m py_compile system/usr/local/bin/predarch-theme archpilot/archpilot.py
+          python3 -m py_compile system/usr/local/bin/predarch-theme archpilot/archpilot.py \
+            branding/logo/generate.py
           shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
-            system/usr/local/bin/predarch-screenshot system/usr/local/lib/predarch/tidy-launcher \
+            system/usr/local/bin/predarch-screenshot system/usr/local/bin/predarch-session \
+            system/usr/local/lib/predarch/tidy-launcher get.sh \
             hardware/*/files/usr/local/sbin/* config/hypr/check.sh .githooks/pre-commit
 
   secrets:

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Predarch
+Description=The Predarch logo with pulsing pixel dots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/predarch
+ScriptFile=/usr/share/plymouth/themes/predarch/predarch.script

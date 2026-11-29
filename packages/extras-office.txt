@@ -1,0 +1,4 @@
+# Extras: office. Opt in with --with=office.
+libreoffice-fresh
+obsidian
+xournalpp              # handwritten notes, PDF annotation

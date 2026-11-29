@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Predarch installer.
 #
-# Turns an existing Arch Linux install into Predarch: Hyprland (Lua config),
-# DankMaterialShell, archpilot, and the drivers and tuning for supported
-# Acer Predator laptops.
+# Turns an existing Arch Linux install into Predarch, agentic Linux for gamers and
+# developers: Hyprland (Lua config), DankMaterialShell, archpilot, and the drivers
+# and tuning for supported gaming laptops.
 #
 # Run it as your normal user (it asks for sudo when it needs root):
 #   ./install.sh                 interactive install
@@ -12,7 +12,9 @@
 #
 # Options:
 #   --profile NAME   use this hardware profile instead of auto-detecting
-#   --gaming         also install Steam, gamemode and MangoHud
+#   --with=LIST      extras, comma-separated: dev, creative, office, social, gaming
+#                    (asked at the start if not given)
+#   --gaming         same as --with=gaming
 #   --no-ai          skip Claude Code, Codex, Grok and Antigravity
 #   --no-archpilot   skip the archpilot AI assistant
 #   --yes            don't ask before each step
@@ -24,7 +26,7 @@ export PREDARCH_ROOT
 source "$PREDARCH_ROOT/lib/common.sh"
 
 PROFILE=""
-WITH_GAMING=0
+EXTRAS="" EXTRAS_SET=0
 WITH_AI=1
 WITH_ARCHPILOT=1
 LIST_PROFILES=0
@@ -36,8 +38,10 @@ while (($#)); do
     --dry-run)       DRY_RUN=1 ;;
     --profile)       PROFILE=${2:?--profile needs a name}; shift ;;
     --profile=*)     PROFILE=${1#*=} ;;
-    --gaming)        WITH_GAMING=1 ;;
-    --no-gaming)     WITH_GAMING=0 ;;
+    --with=*)        EXTRAS+=",${1#*=}"; EXTRAS_SET=1 ;;
+    --with)          EXTRAS+=",${2:?--with needs a list}"; EXTRAS_SET=1; shift ;;
+    --gaming)        EXTRAS+=",gaming"; EXTRAS_SET=1 ;;
+    --no-gaming)     EXTRAS_SET=1 ;;
     --no-ai)         WITH_AI=0 ;;
     --no-archpilot)  WITH_ARCHPILOT=0 ;;
     --yes|-y)        ASSUME_YES=1 ;;
@@ -47,7 +51,7 @@ while (($#)); do
   esac
   shift
 done
-export DRY_RUN ASSUME_YES WITH_GAMING WITH_AI PROFILE
+export DRY_RUN ASSUME_YES EXTRAS EXTRAS_SET WITH_AI PROFILE
 
 # shellcheck source=lib/hardware.sh
 source "$PREDARCH_ROOT/lib/hardware.sh"
@@ -62,15 +66,17 @@ for s in "$PREDARCH_ROOT"/steps/[0-9]*.sh; do
   source "$s"
 done
 
-printf '%sPredarch%s %s\n' "$_c_step" "$_c_off" "$(cat "$PREDARCH_ROOT/VERSION")"
-[[ $DRY_RUN = 1 ]] && info "dry run: nothing will be changed"
+banner
+[[ $DRY_RUN = 1 ]] && printf '     %sDry run: shows every step, changes nothing.%s\n' "$C_DIM" "$C_OFF"
 
 START_TIME=$SECONDS; export START_TIME
 preflight
 select_profile
 ask_git_identity
+choose_extras
 [[ $WITH_AI = 1 ]] && start_user_apps     # downloads in the background while pacman runs
 install_packages
+install_browser
 apply_git_identity
 install_system
 install_boot

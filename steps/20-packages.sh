@@ -22,7 +22,8 @@ collect_packages() {
   ((${#OTHER_GPUS[@]}))  && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-generic)
   [[ $WITH_AI = 1 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps)
   [[ $WITH_AI = 0 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps | grep -vx openai-codex)
-  [[ $WITH_GAMING = 1 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gaming)
+  local x
+  for x in $EXTRAS; do mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list "extras-$x"); done
 
   case $(grep -m1 '^vendor_id' /proc/cpuinfo | awk '{print $3}') in
     GenuineIntel) PKGS+=(intel-ucode) ;;
@@ -66,6 +67,31 @@ install_packages() {
   ((${#new[@]})) && info "new: ${new[*]}"
 
   # -Syu, never -Sy alone: Arch doesn't support partial upgrades.
-  as_root pacman -Syu --needed --noconfirm "${keep[@]}"
-  ok "packages installed"
+  if verbose; then
+    as_root pacman -Syu --needed --noconfirm "${keep[@]}"
+  else
+    pacman_with_progress -Syu --needed --noconfirm "${keep[@]}"
+  fi
+  ok "${#new[@]} installed, ${#keep[@]} in total"
+}
+
+# pacman with its output in the log and a progress bar on the status line.
+# Without a terminal pacman prints "Packages (N) ...", then one "<pkg> downloading..."
+# and one "installing <pkg>..." line per package, so count those.
+pacman_with_progress() {
+  local line total=0 down=0 inst=0
+  log "\$ sudo pacman $*"
+  spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}syncing package databases$C_OFF"
+  sudo pacman "$@" 2>&1 | while IFS= read -r line; do
+    printf '%s\n' "$line" >>"$LOG"
+    case $line in
+      Packages\ \(*\)*) total=${line#Packages (}; total=${total%%)*} ;;
+      *" downloading..."*) down=$((down + 1)); ((total)) && progress "$down" "$total" "downloading" ;;
+      installing\ *|upgrading\ *|reinstalling\ *)
+        inst=$((inst + 1)); ((total)) && progress "$inst" "$total" "installing" ;;
+      *"post-transaction hooks"*) spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}finishing up$C_OFF" ;;
+    esac
+  done
+  local status=${PIPESTATUS[0]}
+  ((status == 0)) || die "pacman failed (exit $status)"
 }

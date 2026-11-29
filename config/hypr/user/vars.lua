@@ -3,5 +3,5 @@ return {
   mod         = "SUPER",
   terminal    = "ghostty",
   fileManager = "thunar",
-  browser     = "firefox",
+  browser     = "google-chrome-stable",
 }

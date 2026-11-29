@@ -8,7 +8,7 @@ this picks the source and the light/dark mode.
 
   predarch-theme                 pick from a menu
   predarch-theme list            presets and the current theme
-  predarch-theme <preset>        e.g. predator, ocean, forest
+  predarch-theme <preset>        e.g. crimson, ocean, forest
   predarch-theme '#3b82f6'       any colour
   predarch-theme wallpaper       colours from the wallpaper
   predarch-theme dark|light|toggle
@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 PRESETS = {
-    "predator": ("#e11d48", "Predator Red"),
+    "crimson":  ("#e11d48", "Crimson"),
     "ember":    ("#f97316", "Ember"),
     "amber":    ("#f59e0b", "Amber"),
     "forest":   ("#22c55e", "Forest"),

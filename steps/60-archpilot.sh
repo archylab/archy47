@@ -12,8 +12,5 @@ install_archpilot() {
   printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/predarch/hardware
 
   run "$PREDARCH_ROOT/archpilot/install.sh"
-  local cli
-  for cli in claude codex grok; do has_cmd "$cli" && return 0; done
-  info "archpilot needs at least one AI CLI, signed in with your own account:"
-  info "  Claude Code: https://claude.com/claude-code   Codex: https://github.com/openai/codex"
+  ok "Super+A: change anything by chatting with Claude, Codex, Grok or Antigravity"
 }

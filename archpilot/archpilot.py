@@ -24,6 +24,7 @@ import http.server
 import json
 import os
 import secrets
+import shlex
 import shutil
 import signal
 import socketserver
@@ -50,12 +51,16 @@ PORT_DEFAULT = 47800
 
 DEFAULT_CONFIG = {
     "port": PORT_DEFAULT,
-    # How to show the UI: "app" = dedicated chrome-less Firefox window
-    # (own profile, Wayland app_id "archpilot"), "xdg-open", or a shell
-    # command containing {url}.
+    # How to show the UI: "app" = its own plain window (Chrome app mode, or a
+    # chrome-less Firefox window if Chrome isn't installed; app_id "archpilot"),
+    # "xdg-open", or a shell command containing {url}.
     "open_with": "app",
     "terminal": "ghostty",
-    "sandbox": True,
+    # "system": assistants may change the whole system; anything that needs root goes
+    # through pkexec, so you approve it in a password dialog. Packages and /etc are
+    # tracked, and Undo reverses them too.
+    # "sandbox": home folder only (bubblewrap); no root at all.
+    "access": "system",
     "agents": {
         "claude": {
             "label": "Claude Code",
@@ -84,9 +89,20 @@ DEFAULT_CONFIG = {
             "label": "Grok",
             "bin": "grok",
             "login": ["grok", "login"],
-            "new": ["-p", "{prompt}", "--output-format", "stream-json", "--force"],
+            "new": ["-p", "{prompt}", "--output-format", "streaming-json", "--always-approve"],
             "resume": ["-p", "{prompt}", "--resume", "{session}", "--output-format",
-                       "stream-json", "--force"],
+                       "streaming-json", "--always-approve"],
+            "parser": "stream-json",
+            "env": {},
+        },
+        "antigravity": {
+            "label": "Antigravity",
+            "bin": "agy",
+            "login": ["agy"],
+            "new": ["-p", "{prompt}", "--output-format", "stream-json",
+                    "--dangerously-skip-permissions"],
+            "resume": ["-p", "{prompt}", "--conversation", "{session}", "--output-format",
+                       "stream-json", "--dangerously-skip-permissions"],
             "parser": "stream-json",
             "env": {},
         },
@@ -108,7 +124,7 @@ DEFAULT_CONFIG = {
         ".config/Code - OSS", ".config/VSCodium", ".config/Cursor", ".config/Slack",
         ".config/Signal", ".config/spotify", ".config/Electron", ".config/obsidian",
         ".config/pulse", ".config/session", ".config/libreoffice",
-        ".config/archpilot/ff-profile",
+        ".config/archpilot/ff-profile", ".config/archpilot/chrome-profile",
     ],
     "ignore_dotfiles": [
         ".claude.json", ".claude.json.backup", ".bash_history", ".zsh_history",
@@ -136,24 +152,45 @@ def machine_description():
     return " ".join(p for p in parts if p) or "unknown"
 
 
-PREAMBLE = """You are helping {user} customise their Arch Linux desktop. You were opened from "archpilot", a chat window.
+GUIDE_PATH = Path("/usr/share/predarch/AGENTS.md")
 
-Ground rules (enforced by a sandbox, so don't try to get around them):
-- You have NO root. `sudo`, `pacman -S`, `systemctl` (system units) and anything under /etc, /usr, /boot will fail. Never try to work around this.
-- If something genuinely needs root (installing a package, editing /etc), do everything else yourself, then end your reply with a section titled "Run this yourself" containing the exact commands in one ```bash block, and say what each one does. Prefer user-level options first: ~/.config, ~/.local, `systemctl --user`, flatpak --user, AppImages in ~/.local/bin.
+RULES_SYSTEM = """Ground rules:
+- You may change anything on this machine: dotfiles, themes, packages, services, /etc.
+- For anything that needs root, run it with `pkexec` (e.g. `pkexec pacman -S --needed --noconfirm foo`).
+  The user approves each one in a password dialog. Never use `sudo`: there is no terminal to type a password into.
+  If they cancel the dialog, don't retry; say what you wanted to do and why.
+- Prefer user-level changes when they do the job (~/.config, `systemctl --user`). Keep root commands few and specific.
+- Personal files (Documents, Pictures, Downloads, Projects, ...) are not yours to change unless asked.
+- Every turn is snapshotted: dotfiles, /etc, /usr/local and the package list. The user can undo the whole turn
+  with one click, so don't create .bak files."""
+
+RULES_SANDBOX = """Ground rules (enforced by a sandbox, so don't try to get around them):
+- You have NO root. `sudo`, `pkexec`, `pacman -S`, system units and anything under /etc, /usr, /boot will fail.
+- If something genuinely needs root, do everything else yourself, then end your reply with a section titled
+  "Run this yourself" containing the exact commands in one ```bash block, and say what each one does.
 - Personal folders (Documents, Pictures, Downloads, Projects, ...) are read-only for you.
-- Every change you make is snapshotted automatically and the user can undo your whole turn with one click, so don't create .bak files yourself.
+- Every change you make is snapshotted and the user can undo your whole turn with one click."""
 
-Desktop facts:
-- Hyprland 0.57 with a Lua config: ~/.config/hypr/hyprland.lua loads modules from ~/.config/hypr/user/*.lua. Read ~/.config/hypr/AGENTS.md before editing anything in ~/.config/hypr, and follow it. Never edit ~/.config/hypr/dms/*.lua (DMS writes those).
-- Shell/bar/launcher/notifications: DankMaterialShell (`dms`, runs on Quickshell). Its settings live in ~/.config/dms/settings.json; `dms ipc call ...` controls it live.
-- Terminal ghostty, browser firefox, file manager thunar, email geary. Machine: {hardware}.
-- After editing Hyprland config run `hyprctl reload` then `hyprctl configerrors` and fix anything it reports before you finish.
+FALLBACK_GUIDE = """Desktop facts:
+- Hyprland with a Lua config: ~/.config/hypr/hyprland.lua loads ~/.config/hypr/user/*.lua. Read ~/.config/hypr/AGENTS.md
+  before editing it. Never edit ~/.config/hypr/dms/*.lua (DankMaterialShell writes those).
+- DankMaterialShell (`dms`) is the bar, launcher and notifications; settings in ~/.config/dms/settings.json.
+- Colours for everything: `predarch-theme <preset|#hex|wallpaper|dark|light>`.
+- After editing Hyprland config run `hyprctl reload` then `hyprctl configerrors` and fix what it reports."""
 
-Way of working: make the smallest change that does what was asked, keep the existing structure and comments, then reply briefly in plain language with what you changed (file paths) and how to try it. Ask a short question first if the request is ambiguous.
 
-The request:
-"""
+def build_preamble(cfg):
+    try:
+        guide = GUIDE_PATH.read_text().strip()
+    except OSError:
+        guide = FALLBACK_GUIDE
+    rules = RULES_SANDBOX if cfg.get("access") == "sandbox" else RULES_SYSTEM
+    return (f"You are helping {os.environ.get('USER', 'the user')} with their Predarch (Arch Linux) desktop. "
+            f"You were opened from \"archpilot\", a chat window. Machine: {machine_description()}.\n\n"
+            f"{rules}\n\n{guide}\n\n"
+            "Way of working: make the smallest change that does what was asked, keep the existing structure and "
+            "comments, check it works, then reply briefly in plain language with what you changed and how to try it. "
+            "Ask a short question first if the request is ambiguous.\n\nThe request:\n")
 
 
 def load_config():
@@ -172,6 +209,36 @@ def load_config():
             else:
                 cfg[k] = v
     return cfg
+
+
+def save_user_setting(key, value):
+    path = CONF_DIR / "config.json"
+    try:
+        user = json.loads(path.read_text()) if path.exists() else {}
+    except ValueError:
+        user = {}
+    user[key] = value
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    write_json(path, user)
+
+
+DMS_COLORS = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "dms" / "dms-colors.json"
+THEME_KEYS = ("primary", "on_primary", "primary_container", "on_primary_container", "secondary",
+              "tertiary", "error", "surface", "surface_container_lowest", "surface_container_low",
+              "surface_container", "surface_container_high", "surface_container_highest",
+              "on_surface", "on_surface_variant", "outline", "outline_variant")
+
+
+def current_theme():
+    """The desktop's colours (DankMaterialShell, set by predarch-theme), so the UI matches."""
+    try:
+        d = json.loads(DMS_COLORS.read_text())
+        c = d.get("colors") or {}
+        c = c.get(d.get("mode", "dark"), c) if isinstance(c.get("dark"), dict) else c
+        return {"mode": d.get("mode", "dark"), "mtime": DMS_COLORS.stat().st_mtime,
+                "colors": {k: c[k] for k in THEME_KEYS if isinstance(c.get(k), str)}}
+    except (OSError, ValueError, AttributeError):
+        return {"mode": "dark", "mtime": 0, "colors": {}}
 
 
 def ensure_dirs():
@@ -195,7 +262,8 @@ def git(*args, env=None, input=None, check=True):
              GIT_COMMITTER_NAME="archpilot", GIT_COMMITTER_EMAIL="archpilot@localhost")
     if env:
         e.update(env)
-    r = subprocess.run(["git", *args], env=e, input=input, capture_output=True)
+    # Paths are relative to the work tree, so run there whatever directory we started in.
+    r = subprocess.run(["git", *args], env=e, input=input, capture_output=True, cwd=e["GIT_WORK_TREE"])
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.decode(errors='replace')}")
     return r.stdout.decode(errors="replace")
@@ -334,6 +402,135 @@ def restore_all(cfg, commit):
     return safety
 
 
+# ---------------------------------------------------------------- system changes
+# In system mode each turn also snapshots readable files in /etc and /usr/local
+# (into a separate private repo) and the list of explicitly installed packages.
+
+SYS_GIT = STATE_DIR / "system.git"
+SYS_ROOTS = ("etc", "usr/local")
+SYS_MAX = 1_000_000
+
+
+def sgit(*args, env=None, **kw):
+    e = {"GIT_DIR": str(SYS_GIT), "GIT_WORK_TREE": "/"}
+    e.update(env or {})
+    return git(*args, env=e, **kw)
+
+
+def sys_files():
+    out = []
+    for root in SYS_ROOTS:
+        for dirpath, dirs, files in os.walk("/" + root):
+            dirs[:] = [d for d in dirs if os.access(os.path.join(dirpath, d), os.R_OK | os.X_OK)]
+            for f in files:
+                p = os.path.join(dirpath, f)
+                try:
+                    if os.path.islink(p) or (os.path.isfile(p) and os.access(p, os.R_OK)
+                                             and os.path.getsize(p) <= SYS_MAX):
+                        out.append(p[1:])
+                except OSError:
+                    pass
+    return sorted(out)
+
+
+def packages():
+    if not shutil.which("pacman"):
+        return []
+    r = subprocess.run(["pacman", "-Qqe"], capture_output=True, text=True)
+    return sorted(r.stdout.split())
+
+
+def sys_snapshot(message):
+    with _snap_lock:
+        if not (SYS_GIT / "HEAD").exists():
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(SYS_GIT)], check=True)
+            sgit("config", "gc.auto", "256")
+        with tempfile.TemporaryDirectory() as td:
+            idx = {"GIT_INDEX_FILE": str(Path(td) / "index")}
+            sgit("read-tree", "--empty", env=idx)
+            files = sys_files()
+            if files:
+                # --ignore-missing: files can vanish between listing and hashing.
+                sgit("update-index", "--add", "--ignore-missing", "-z", "--stdin", env=idx,
+                     input=("\0".join(files) + "\0").encode(), check=False)
+            tree = sgit("write-tree", env=idx).strip()
+        head = sgit("rev-parse", "-q", "--verify", "refs/heads/main", check=False).strip()
+        if head and sgit("rev-parse", head + "^{tree}").strip() == tree:
+            commit = head
+        else:
+            args = ["commit-tree", tree, "-m", message] + (["-p", head] if head else [])
+            commit = sgit(*args).strip()
+            sgit("update-ref", "refs/heads/main", commit)
+    return {"commit": commit, "packages": packages()}
+
+
+def sys_changes(pre, post):
+    files = []
+    if pre["commit"] != post["commit"]:
+        for line in sgit("diff", "--name-status", "--no-renames", pre["commit"], post["commit"]).splitlines():
+            st, _, path = line.partition("\t")
+            files.append({"status": st[:1], "path": "/" + path})
+    a, b = set(pre["packages"]), set(post["packages"])
+    return {"files": files, "installed": sorted(b - a), "removed": sorted(a - b)}
+
+
+def sys_undo_script(pre, post, ch, workdir):
+    """Shell script (run as root through pkexec) that puts /etc, /usr/local and the
+    package list back as they were before the turn. Files changed again since are skipped."""
+    lines = ["#!/bin/sh", "set -u", "status=0"]
+    q = shlex.quote
+    if ch["installed"]:
+        lines.append("pacman -Rns --noconfirm " + " ".join(q(p) for p in ch["installed"]) + " || status=1")
+    if ch["removed"]:
+        lines.append("pacman -S --needed --noconfirm " + " ".join(q(p) for p in ch["removed"]) + " || status=1")
+    skipped = []
+    for i, f in enumerate(ch["files"]):
+        rel = f["path"][1:]
+        cur = Path(f["path"])
+        post_line = sgit("ls-tree", post["commit"], "--", rel, check=False).strip()
+        post_sha = post_line.split()[2] if post_line else None
+        try:
+            now_sha = (sgit("hash-object", "--stdin", input=os.readlink(cur).encode()).strip()
+                       if cur.is_symlink() else
+                       sgit("hash-object", "--no-filters", "--", str(cur)).strip() if cur.exists() else None)
+        except RuntimeError:
+            now_sha = "unreadable"
+        if now_sha != post_sha:
+            skipped.append(f["path"])
+            continue
+        pre_line = sgit("ls-tree", pre["commit"], "--", rel, check=False).strip()
+        if not pre_line:
+            lines.append(f"rm -f -- {q(f['path'])} || status=1")
+            continue
+        mode, _t, sha = pre_line.split("\t")[0].split()
+        data = subprocess.run(["git", "--git-dir", str(SYS_GIT), "cat-file", "blob", sha],
+                              capture_output=True, check=True).stdout
+        src = Path(workdir) / f"f{i}"
+        if mode == "120000":
+            lines.append(f"ln -sfn {q(data.decode())} {q(f['path'])} || status=1")
+        else:
+            src.write_bytes(data)
+            lines.append(f"install -D -m {'755' if mode == '100755' else '644'} {q(str(src))} {q(f['path'])} "
+                         "|| status=1")
+    lines.append("exit $status")
+    return "\n".join(lines) + "\n", skipped
+
+
+def sys_undo(turn):
+    ch = turn.get("system") or {}
+    if not (ch.get("files") or ch.get("installed") or ch.get("removed")):
+        return {"ok": True, "skipped": []}
+    with tempfile.TemporaryDirectory() as td:
+        os.chmod(td, 0o755)
+        script, skipped = sys_undo_script(turn["sys_pre"], turn["sys_post"], ch, td)
+        sp = Path(td) / "undo.sh"
+        sp.write_text(script)
+        os.chmod(sp, 0o755)
+        r = subprocess.run(["pkexec", "/bin/sh", str(sp)], capture_output=True, text=True)
+    return {"ok": r.returncode == 0, "skipped": skipped,
+            "error": (r.stderr or r.stdout).strip()[-800:] if r.returncode else ""}
+
+
 # ---------------------------------------------------------------- sandbox
 
 def agent_path():
@@ -346,7 +543,7 @@ def find_bin(name):
 
 
 def sandbox_argv(cfg, argv):
-    if not cfg.get("sandbox", True):
+    if cfg.get("access") != "sandbox":
         return argv
     bw = shutil.which("bwrap")
     if not bw:
@@ -366,8 +563,10 @@ def sandbox_argv(cfg, argv):
 
 
 def sandbox_selftest(cfg):
-    if not cfg.get("sandbox", True):
-        return False, "sandbox switched off in config.json"
+    if cfg.get("access") != "sandbox":
+        agent = shutil.which("pkexec") is not None
+        return True, ("System access · root changes need your password · undo anything" if agent
+                      else "System access · pkexec missing, so root changes will fail")
     try:
         argv = sandbox_argv(cfg, ["sh", "-c",
                                   "touch /usr/.archpilot-test 2>/dev/null && echo WRITABLE || echo OK"])
@@ -453,6 +652,11 @@ class Parser:
                 self.final = o["result"]
         elif t == "error":
             self.error = o.get("message") or o.get("error") or json.dumps(o)
+        elif t in ("text", "message", "assistant_message", "agent_message") or o.get("role") == "assistant":
+            txt = o.get("text") if isinstance(o.get("text"), str) else o.get("content")
+            if isinstance(txt, str) and txt.strip():
+                self.texts.append(txt)
+                yield ("text", txt)
 
     def _codex(self, o):
         t = o.get("type", "")
@@ -608,7 +812,7 @@ class Runner:
         prompt = user_msgs[-1]["text"]
         if conv.get("session"):
             return prompt, True
-        prompt = PREAMBLE.format(user=os.environ.get("USER", "the user"), hardware=machine_description()) + prompt
+        prompt = build_preamble(self.cfg) + prompt
         if len(user_msgs) > 1:  # no session id to resume: replay the chat as context
             hist = []
             for m in conv["messages"][:-2]:
@@ -647,6 +851,8 @@ class Runner:
             self.store.save(conv)
         pre = snapshot(cfg, f"before {conv['agent']} turn {tid}")
         turn["pre"] = pre
+        system_mode = cfg.get("access") != "sandbox"
+        sys_pre = sys_snapshot(f"before turn {tid}") if system_mode else None
 
         env = dict(os.environ)
         env.update(agent.get("env") or {})
@@ -682,9 +888,16 @@ class Runner:
         post = snapshot(cfg, f"after {conv['agent']} turn {tid}: {short(request, 70)}")
         changes = changed_files(pre, post)
         checks = run_checks(changes)
+        sysch = None
+        if system_mode:
+            sys_post = sys_snapshot(f"after turn {tid}: {short(request, 70)}")
+            sysch = sys_changes(sys_pre, sys_post)
         with self.store.lock:
             turn["post"] = post
             turn["changes"] = changes
+            if sysch and (sysch["files"] or sysch["installed"] or sysch["removed"]):
+                turn["system"] = sysch
+                turn["sys_pre"], turn["sys_post"] = sys_pre, sys_post
             turn["checks"] = checks
             turn["finished"] = time.time()
             if tid in self.stop_requested:
@@ -702,10 +915,13 @@ class Runner:
         write_json(TURN_DIR / f"{tid}.json", {
             "turn": tid, "conv": cid, "agent": conv["agent"], "prompt": request,
             "pre": pre, "post": post, "changes": changes, "status": turn["status"],
-            "ts": turn["ts"]})
-        if changes:
-            notify(f"{agent.get('label', conv['agent'])} changed {len(changes)} file(s)",
-                   "Open archpilot to review or undo.")
+            "ts": turn["ts"], "system": turn.get("system"),
+            "sys_pre": turn.get("sys_pre"), "sys_post": turn.get("sys_post")})
+        n = len(changes) + len((sysch or {}).get("files", []))
+        pk = len((sysch or {}).get("installed", [])) + len((sysch or {}).get("removed", []))
+        if n or pk:
+            what = ", ".join(x for x in (f"{n} file(s)" if n else "", f"{pk} package(s)" if pk else "") if x)
+            notify(f"{agent.get('label', conv['agent'])} changed {what}", "Open archpilot to review or undo.")
 
 
 def run_checks(changes):
@@ -752,6 +968,14 @@ def make_handler(cfg, store, runner, token):
     port = cfg["port"]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     sandbox_ok, sandbox_msg = sandbox_selftest(cfg)
+    status = {"ok": sandbox_ok, "msg": sandbox_msg}
+
+    def app_state():
+        agents = {k: {"label": a.get("label", k), "installed": bool(find_bin(a["bin"]))}
+                  for k, a in cfg["agents"].items()}
+        return {"agents": agents, "conversations": store.summary(), "sandbox": status,
+                "access": cfg.get("access", "system"), "queue": len(runner.queue),
+                "current": runner.current}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -790,18 +1014,24 @@ def make_handler(cfg, store, runner, token):
                     and self.headers.get("Host") in allowed_hosts:
                 go = q.get("c", [""])[0]
                 return self._send(303, b"", "text/plain", [
-                    ("Location", "/#" + go if go.isalnum() else "/"),
+                    ("Location", f"/?c={go}#{go}" if go.isalnum() else "/"),
                     ("Set-Cookie", f"archpilot={token}; HttpOnly; SameSite=Strict; Path=/")])
             if not self._authed():
                 return self._send(403, "Open archpilot with the `archpilot` command.", "text/plain")
             if u.path == "/":
-                return self._send(200, (APP_DIR / "ui.html").read_bytes(), "text/html; charset=utf-8")
+                # Embed the first state so the page renders complete, with no loading flash.
+                boot = {"state": app_state(), "theme": current_theme()}
+                cid = q.get("c", [""])[0]
+                if cid in store.convs and not store.convs[cid].get("deleted"):
+                    with store.lock:
+                        boot["conv"] = json.loads(json.dumps(store.convs[cid]))
+                js = "window.BOOT = " + json.dumps(boot).replace("</", "<\\/") + ";"
+                html = (APP_DIR / "ui.html").read_text().replace("/*BOOT*/", js, 1)
+                return self._send(200, html.encode(), "text/html; charset=utf-8")
             if u.path == "/api/state":
-                agents = {k: {"label": a.get("label", k), "installed": bool(find_bin(a["bin"]))}
-                          for k, a in cfg["agents"].items()}
-                return self._send(200, {"agents": agents, "conversations": store.summary(),
-                                        "sandbox": {"ok": sandbox_ok, "msg": sandbox_msg},
-                                        "queue": len(runner.queue), "current": runner.current})
+                return self._send(200, app_state())
+            if u.path == "/api/theme":
+                return self._send(200, current_theme())
             if u.path.startswith("/api/conv/"):
                 c = store.convs.get(u.path.split("/")[3])
                 if not c:
@@ -816,10 +1046,20 @@ def make_handler(cfg, store, runner, token):
                     return self._send(200, c)
             if u.path.startswith("/api/diff/"):
                 _, t = runner.find(u.path.split("/")[3])
-                if not t or not t.get("pre") or not t.get("post"):
+                if not t or not t.get("post"):
                     return self._send(404, {"error": "no changes recorded"})
-                return self._send(200, {"diff": git("diff", "--no-renames", "--stat", "-p",
-                                                    t["pre"], t["post"])})
+                diff = git("diff", "--no-renames", "--src-prefix=a/~/", "--dst-prefix=b/~/",
+                           "-p", t["pre"], t["post"])
+                sc = t.get("system")
+                if sc:
+                    if sc["files"]:
+                        diff += sgit("diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-p",
+                                     t["sys_pre"]["commit"], t["sys_post"]["commit"], check=False)
+                    for pkg in sc["installed"]:
+                        diff += f"diff --git package {pkg}\n+ installed {pkg}\n"
+                    for pkg in sc["removed"]:
+                        diff += f"diff --git package {pkg}\n- removed {pkg}\n"
+                return self._send(200, {"diff": diff})
             return self._send(404, {"error": "not found"})
 
         def do_POST(self):
@@ -848,7 +1088,7 @@ def make_handler(cfg, store, runner, token):
                 return self._send(200, {"ok": True})
             if p == "/api/undo":
                 conv, t = runner.find(body.get("turn"))
-                if not t or not t.get("changes"):
+                if not t or not (t.get("changes") or t.get("system")):
                     return self._send(400, {"error": "nothing to undo"})
                 if t.get("undone"):
                     return self._send(400, {"error": "already undone"})
@@ -856,10 +1096,22 @@ def make_handler(cfg, store, runner, token):
                     if runner.current or runner.queue:
                         return self._send(409, {"error": "wait for running chats to finish first"})
                     res = revert_between(cfg, t["pre"], t["post"], f"turn {t['turn']}")
+                    sres = sys_undo(t) if t.get("system") else None
                 checks = run_checks(t["changes"])
                 with store.lock:
                     t["undone"] = {"ts": time.time(), **res}
                     note = f"Undid {len(res['reverted'])} file(s)."
+                    if sres is not None:
+                        if sres["ok"]:
+                            sc = t["system"]
+                            note += (f" System: restored {len(sc['files']) - len(sres['skipped'])} file(s)"
+                                     f"{', removed ' + ', '.join(sc['installed']) if sc['installed'] else ''}"
+                                     f"{', reinstalled ' + ', '.join(sc['removed']) if sc['removed'] else ''}.")
+                            if sres["skipped"]:
+                                note += " Left alone (changed again since): " + ", ".join(sres["skipped"])
+                        else:
+                            note += (" System changes were not undone (password dialog cancelled or failed"
+                                     f"{': ' + sres['error'] if sres['error'] else ''}).")
                     if res["skipped"]:
                         note += (f" Left {len(res['skipped'])} alone because they were edited again "
                                  "since: " + ", ".join("~/" + s for s in res["skipped"]))
@@ -867,6 +1119,18 @@ def make_handler(cfg, store, runner, token):
                     conv["messages"].append({"role": "system", "ts": time.time(), "text": note})
                     store.save(conv)
                 return self._send(200, res)
+            if p == "/api/access":
+                mode = body.get("access")
+                if mode not in ("system", "sandbox"):
+                    return self._send(400, {"error": "access must be system or sandbox"})
+                with runner.cv:
+                    if runner.current or runner.queue:
+                        return self._send(409, {"error": "wait for running chats to finish first"})
+                    cfg["access"] = mode
+                    save_user_setting("access", mode)
+                    ok, msg = sandbox_selftest(cfg)
+                    status.update(ok=ok, msg=msg)
+                return self._send(200, {"access": mode, "sandbox": status})
             if p == "/api/rename":
                 c = store.convs.get(body.get("conv"))
                 if c:
@@ -884,7 +1148,6 @@ def make_handler(cfg, store, runner, token):
                 b = find_bin(a["bin"])
                 if not b:
                     return self._send(400, {"error": f"{a['bin']} is not installed"})
-                import shlex
                 cmd = shlex.join([b] + list(a.get("login", [a["bin"]])[1:]))
                 term = cfg.get("terminal", "ghostty")
                 try:
@@ -941,7 +1204,8 @@ def open_ui():
             sys.exit(f"archpilot: server did not start, see {STATE_DIR / 'server.log'}")
     url = f"http://127.0.0.1:{port}/?t={(STATE_DIR / 'token').read_text().strip()}"
     how = cfg.get("open_with", "app")
-    if how == "app" and shutil.which("firefox"):
+    chrome = next((b for b in ("google-chrome-stable", "chromium") if shutil.which(b)), None)
+    if how == "app" and (chrome or shutil.which("firefox")):
         # Already open? Focus it instead of starting a second instance.
         if shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
             r = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True)
@@ -952,9 +1216,16 @@ def open_ui():
                     return
             except ValueError:
                 pass
-        subprocess.Popen(["firefox", "--new-instance", "--profile", str(firefox_profile()),
-                          "--name", "archpilot", url],
-                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if chrome:
+            # Chrome's app mode: a plain window with no tabs or address bar, its own profile.
+            argv = [chrome, f"--app={url}", "--class=archpilot", "--ozone-platform-hint=auto",
+                    f"--user-data-dir={CONF_DIR / 'chrome-profile'}", "--no-first-run",
+                    "--no-default-browser-check"]
+        else:
+            argv = ["firefox", "--new-instance", "--profile", str(firefox_profile()),
+                    "--name", "archpilot", url]
+        subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
     elif "{url}" in how:
         subprocess.Popen(["bash", "-c", how.replace("{url}", url)], start_new_session=True)
     else:
@@ -1020,7 +1291,8 @@ def cli():
         for t in load_turns()[-30:]:
             when = time.strftime("%m-%d %H:%M", time.localtime(t["ts"]))
             print(f"{t['turn']}  {when}  {t['agent']:<7} {t['status']:<8} "
-                  f"{len(t['changes'])} file(s)  {short(t['prompt'], 60)}")
+                  f"{len(t['changes'])} file(s)"
+                  f"{'' if not t.get('system') else ' +system'}  {short(t['prompt'], 60)}")
             for c in t["changes"][:8]:
                 print(f"      {c['status']} ~/{c['path']}")
         return
@@ -1029,7 +1301,7 @@ def cli():
         sys.stdout.write(git("diff", "--no-renames", "--stat", "-p", t["pre"], t["post"]))
         return
     if cmd == "undo":
-        turns = [t for t in load_turns() if t["changes"]]
+        turns = [t for t in load_turns() if t["changes"] or t.get("system")]
         if len(args) > 1:
             turns = [t for t in turns if t["turn"] == args[1]]
         if not turns:
@@ -1042,7 +1314,15 @@ def cli():
         for p in res["skipped"]:
             print(f"  skipped  ~/{p} (edited again since; `archpilot restore {t['pre'][:10]}` "
                   "puts everything back to before that turn)")
-        print(f"To redo it: archpilot restore {res['safety'][:10]}")
+        if t.get("system"):
+            sc = t["system"]
+            print(f"  system: {len(sc['files'])} file(s), installed {sc['installed'] or 'nothing'}, "
+                  f"removed {sc['removed'] or 'nothing'}; asking for your password")
+            sres = sys_undo(t)
+            print("  system changes undone" if sres["ok"] else f"  system undo failed: {sres['error']}")
+            for p in sres["skipped"]:
+                print(f"  skipped  {p} (edited again since)")
+        print(f"To redo the dotfile part: archpilot restore {res['safety'][:10]}")
         return
     if cmd == "snapshots":
         snap_init()

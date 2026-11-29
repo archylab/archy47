@@ -1,4 +1,4 @@
-# Runtime libraries for the DAMX GUI (Div Acer Manager Max), if you install it.
+# Runtime libraries for the DAMX fan and RGB app, if you install it.
 icu
 fontconfig
 libx11

@@ -61,7 +61,7 @@ setup_display_manager() {
 }
 
 install_system() {
-  step "System configuration"
+  step "System"
   install_root_file system/usr/local/bin/hypr-session /usr/local/bin/hypr-session 755
   backup_root_file /etc/greetd/config.toml
   install_root_file system/etc/greetd/config.toml /etc/greetd/config.toml
@@ -69,12 +69,16 @@ install_system() {
 
   # Desktop helpers and launcher entries.
   local f
-  for f in predarch-screenshot predarch-theme; do
+  for f in predarch-screenshot predarch-theme predarch-session; do
     install_root_file "system/usr/local/bin/$f" "/usr/local/bin/$f" 755
   done
   for f in "$PREDARCH_ROOT"/system/usr/local/share/applications/*.desktop; do
     install_root_file "system/usr/local/share/applications/${f##*/}" "/usr/local/share/applications/${f##*/}"
   done
+  for f in "$PREDARCH_ROOT"/branding/wallpapers/*.png; do
+    install_root_file "branding/wallpapers/${f##*/}" "/usr/share/backgrounds/predarch/${f##*/}"
+  done
+  install_root_file system/usr/share/predarch/AGENTS.md /usr/share/predarch/AGENTS.md
   install_root_file system/usr/local/lib/predarch/tidy-launcher /usr/local/lib/predarch/tidy-launcher 755
   install_root_file system/etc/pacman.d/hooks/predarch-launcher.hook /etc/pacman.d/hooks/predarch-launcher.hook
   as_root /usr/local/lib/predarch/tidy-launcher
@@ -96,6 +100,10 @@ install_system() {
   [[ $BOOTLOADER = systemd-boot ]] && enable_units systemd-boot-update.service
   ((${#NVIDIA_GPUS[@]})) && enable_units nvidia-suspend.service nvidia-hibernate.service \
     nvidia-resume.service nvidia-powerd.service
+  if has_extra dev; then
+    enable_units docker.socket
+    as_root usermod -aG docker "$USER"
+  fi
   setup_display_manager
-  ok "system configured"
+  ok "login screen, services, wallpapers, launcher"
 }

@@ -13,6 +13,10 @@ mkdir -p "$DST"
 RENAME="
 thunar.desktop|File Manager
 org.gnome.Geary.desktop|Email
+mpv.desktop|Video Player
+imv.desktop|Image Viewer
+org.gnome.Evince.desktop|Document Viewer
+org.gnome.Calculator.desktop|Calculator
 "
 
 # Opened from other apps, or not useful on a Wayland desktop.
@@ -25,6 +29,8 @@ qvidcap.desktop
 nvidia-settings.desktop
 org.gnome.FileRoller.desktop
 btop.desktop
+imv-dir.desktop
+nvim.desktop
 nm-connection-editor.desktop
 avahi-discover.desktop
 bssh.desktop

@@ -1,6 +1,0 @@
-# Gaming. Opt in with --gaming.
-steam
-gamemode
-lib32-gamemode
-mangohud
-lib32-mangohud
