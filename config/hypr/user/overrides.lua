@@ -20,6 +20,18 @@ do
     accent = s:match('groupbar%s*=%s*{%s*col%s*=%s*{%s*active%s*=%s*"rgb%((%x+)%)"') or accent
     muted = s:match('groupbar%s*=%s*{.-inactive%s*=%s*"rgb%((%x+)%)"') or muted
   end
+  -- Inactive tabs are solid (a translucent tint over a busy window was hard to read):
+  -- the theme's raised surface colour with its secondary text colour, from DMS's palette.
+  local tab_bg, tab_text = "313539", "c1c7ce"
+  f = io.open(os.getenv("HOME") .. "/.cache/dms/dms-colors.json")
+  if f then
+    local j = f:read("*a")
+    f:close()
+    local mode = j:match('"mode"%s*:%s*"(%a+)"') or "dark"
+    local block = j:match('"colors"%s*:%s*{.-"' .. mode .. '"%s*:%s*(%b{})') or ""
+    tab_bg = block:match('"surface_container_highest"%s*:%s*"#(%x+)"') or tab_bg
+    tab_text = block:match('"on_surface_variant"%s*:%s*"#(%x+)"') or tab_text
+  end
   hl.config({
     group = {
       groupbar = {
@@ -41,12 +53,12 @@ do
         scrolling = true,            -- scroll over the tabs to switch
         col = {
           active = "rgba(" .. accent .. "55)",
-          inactive = "rgba(" .. muted .. "1f)",
+          inactive = "rgb(" .. tab_bg .. ")",
           locked_active = "rgba(" .. accent .. "55)",
-          locked_inactive = "rgba(" .. muted .. "1f)",
+          locked_inactive = "rgb(" .. tab_bg .. ")",
         },
         text_color = "rgb(" .. accent .. ")",
-        text_color_inactive = "rgba(" .. muted .. "dd)",
+        text_color_inactive = "rgb(" .. tab_text .. ")",
       },
     },
   })

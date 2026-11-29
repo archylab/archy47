@@ -21,3 +21,59 @@ hl.window_rule({
   match = { class = "^predarch\\.agent$" },
   workspace = "special:agent",
 })
+
+-- Only agents belong on the agent surface.
+--  * New windows open on the focused workspace, so an app launched while the surface is
+--    showing would land among the agents. It is moved to the normal workspace behind
+--    the surface instead, quietly: the surface stays open and the agent keeps focus.
+--  * Focusing an app that is already running (single-instance apps like Command Slate
+--    just raise their existing window) hides the surface so that window is in view.
+-- Shell dialogs (e.g. a password prompt an agent triggered) are left alone.
+local function on_agent_surface_ok(w)
+  local class = (w.class ~= "" and w.class) or w.initial_class or ""
+  return class == "predarch.agent" or class == "dev.duxlabs.shell" or class == "org.quickshell"
+end
+
+local last_agent = nil   -- address of the agent that last had focus
+local moved_at = {}      -- address -> time it was moved off the surface
+
+hl.on("window.open", function(w)
+  if not w or not w.workspace or w.workspace.name ~= "special:agent" or on_agent_surface_ok(w) then return end
+  local mon = w.monitor
+  local target = mon and mon.active_workspace and mon.active_workspace.id
+  if not target then return end
+  moved_at[w.address] = os.time()
+  hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address, follow = false }))
+  if not last_agent then  -- e.g. right after a config reload: any agent will do
+    for _, a in ipairs(hl.get_windows() or {}) do
+      if a.class == "predarch.agent" then last_agent = a.address break end
+    end
+  end
+  if last_agent then
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. last_agent }))
+  end
+end)
+
+hl.on("window.active", function(w)
+  if not w or not w.workspace then return end
+  local class = (w.class ~= "" and w.class) or w.initial_class or ""
+  if class == "predarch.agent" then last_agent = w.address return end
+  if w.workspace.special or on_agent_surface_ok(w) then return end
+  -- The window we just moved behind the surface: don't let it pull the surface down.
+  local t = moved_at[w.address]
+  if t then
+    moved_at[w.address] = nil
+    if os.time() - t <= 2 then
+      if last_agent then hl.dispatch(hl.dsp.focus({ window = "address:" .. last_agent })) end
+      return
+    end
+  end
+  local sp = w.monitor and w.monitor.active_special_workspace
+  if sp and sp.name == "special:agent" then
+    hl.dispatch(hl.dsp.workspace.toggle_special("agent"))
+  end
+end)
+
+hl.on("window.destroy", function(w)
+  if w and w.address == last_agent then last_agent = nil end
+end)
