@@ -38,7 +38,7 @@ bind(M("Q"),         hl.dsp.window.close(),                          "Close wind
 bind(M("T"),         hl.dsp.window.float({ action = "toggle" }),     "Toggle floating")
 bind(M("F"),         hl.dsp.window.fullscreen(),                     "Fullscreen")
 bind(M("SHIFT + F"), hl.dsp.window.fullscreen({ mode = "maximized" }), "Maximize (keep bar and gaps)")
-bind(M("P"),         hl.dsp.window.pin(),                            "Pin floating window on all workspaces")
+bind(M("SHIFT + P"), hl.dsp.window.pin(),                            "Pin floating window on all workspaces")
 bind(M("C"),         hl.dsp.window.center(),                         "Center floating window")
 bind(M("J"),         hl.dsp.layout("togglesplit"),                   "Toggle split direction")
 bind(M("G"),         hl.dsp.group.toggle(),                          "Group windows into tabs")
@@ -80,8 +80,9 @@ bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send 
 
 -- Agent surface: drop-down area for AI agents, one split per agent (archy47-agent;
 -- rules in user/rules.lua). Super + Q closes the focused agent, Super + G tabs them.
--- archpilot moves to Super + Shift + A (its installer picks that when Super + A is taken).
+-- archpilot: Super + P (its installer also adds Super + Shift + A in user/local.lua).
 bind(M("A"),             hl.dsp.exec_cmd("archy47-agent toggle"),  "Agents: show/hide the agent surface")
+bind(M("P"),             hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/archpilot"), "archpilot: change your setup by asking")
 bind(M("SHIFT + equal"), hl.dsp.exec_cmd("archy47-agent pick"),    "Agents: add an agent as a split (Super + Shift + +)")
 bind(M("ALT + A"),       hl.dsp.exec_cmd("archy47-agent shuffle"), "Agents: shuffle to the next agent (next tab when tabbed)")
 

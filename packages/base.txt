@@ -19,6 +19,7 @@ man-pages
 bash-completion
 python
 bubblewrap             # archpilot's sandbox
+python-textual         # archpilot's terminal app
 
 e2fsprogs
 dosfstools

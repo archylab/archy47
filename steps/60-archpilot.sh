@@ -12,5 +12,5 @@ install_archpilot() {
   printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/archy47/hardware
 
   run "$ARCHY47_ROOT/archpilot/install.sh"
-  ok "Super+Shift+A: change anything by chatting with Claude, Codex, Grok or Antigravity"
+  ok "Super+P: archpilot, change anything by asking Claude, Codex, Grok or Antigravity"
 }

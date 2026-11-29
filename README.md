@@ -48,9 +48,10 @@ Prefer frosted glass with soft corners, pixel fonts, or the stock shell?
 
 ## Agentic
 
-**archpilot** (Super+Shift+A) is a chat window for changing your setup. Ask for something
+**archpilot** (Super+P) is a terminal app for changing your setup. Ask for something
 ("make the gaps smaller", "install VS Code and theme it to match", "night light after
-sunset") and the assistant does it, checks it works, and shows what it changed.
+sunset") and the assistant does it, checks it works, and shows what it changed. It's all
+keyboard: Ctrl+D shows a turn's diff, Ctrl+U undoes it, Ctrl+O picks the assistant.
 
 - Choose **Claude Code**, **Codex**, **Grok** or **Antigravity**, each signed in with your own account.
 - Assistants may change the whole system. Anything that needs root asks for your

@@ -11,7 +11,9 @@ Safety model
     checked for config errors.
 
 Usage
-  archpilot               start the server if needed and open the chat window
+  archpilot               start the server if needed and open archpilot (a terminal app in
+                          its own window; set "open_with": "app" for the browser window)
+  archpilot tui           run the terminal app here, in this terminal
   archpilot serve         run the server in the foreground
   archpilot history       list recent turns and what they changed
   archpilot diff TURN     show what a turn changed
@@ -51,10 +53,10 @@ PORT_DEFAULT = 47800
 
 DEFAULT_CONFIG = {
     "port": PORT_DEFAULT,
-    # How to show the UI: "app" = its own plain window (Chrome app mode, or a
-    # chrome-less Firefox window if Chrome isn't installed; app_id "archpilot"),
-    # "xdg-open", or a shell command containing {url}.
-    "open_with": "app",
+    # How to show the UI: "tui" = the terminal app in its own window of `terminal`
+    # (app_id archy47.archpilot); "app" = the web UI in a plain browser window (Chrome app
+    # mode, or a chrome-less Firefox window); "xdg-open"; or a shell command with {url}.
+    "open_with": "tui",
     "terminal": "ghostty",
     # "system": assistants may change the whole system; anything that needs root goes
     # through pkexec, so you approve it in a password dialog. Packages and /etc are
@@ -682,8 +684,16 @@ class Parser:
 # ---------------------------------------------------------------- conversations & turns
 
 class Store:
+    # While a turn streams, a chat is written to disk at most this often (seconds); the
+    # in-memory copy, which clients read, is always current.
+    FLUSH_EVERY = 0.5
+
     def __init__(self):
         self.lock = threading.RLock()
+        # Notified on every change, so clients can long-poll instead of polling.
+        self.changed = threading.Condition(self.lock)
+        self.version = 0
+        self.flushed = {}
         self.convs = {}
         for f in sorted(CONV_DIR.glob("*.json")):
             try:
@@ -697,10 +707,21 @@ class Store:
                     m["status"] = "failed"
                     m.setdefault("error", "archpilot was restarted during this turn")
 
-    def save(self, conv):
-        conv["updated"] = time.time()
-        conv["rev"] = conv.get("rev", 0) + 1
-        write_json(CONV_DIR / f"{conv['id']}.json", conv)
+    def save(self, conv, flush=True):
+        with self.lock:
+            now = time.time()
+            conv["updated"] = now
+            conv["rev"] = conv.get("rev", 0) + 1
+            self.version += 1
+            if flush or now - self.flushed.get(conv["id"], 0) >= self.FLUSH_EVERY:
+                self.flushed[conv["id"]] = now
+                write_json(CONV_DIR / f"{conv['id']}.json", conv)
+            self.changed.notify_all()
+
+    def wait(self, pred, timeout):
+        """Block until pred() is true or `timeout` seconds pass (long-poll)."""
+        with self.changed:
+            self.changed.wait_for(pred, timeout=max(0.0, min(timeout, 30.0)))
 
     def new(self, agent):
         with self.lock:
@@ -805,7 +826,7 @@ class Runner:
                     and parts[-1]["text"] == text:
                 return
             parts.append({"kind": kind, "text": text})
-            self.store.save(conv)
+            self.store.save(conv, flush=False)
 
     def _build_prompt(self, conv):
         user_msgs = [m for m in conv["messages"] if m["role"] == "user"]
@@ -975,7 +996,13 @@ def make_handler(cfg, store, runner, token):
                   for k, a in cfg["agents"].items()}
         return {"agents": agents, "conversations": store.summary(), "sandbox": status,
                 "access": cfg.get("access", "system"), "queue": len(runner.queue),
-                "current": runner.current}
+                "current": runner.current, "version": store.version}
+
+    def wait_secs(q):
+        try:
+            return float(q.get("wait", ["0"])[0])
+        except ValueError:
+            return 0.0
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -1029,6 +1056,13 @@ def make_handler(cfg, store, runner, token):
                 html = (APP_DIR / "ui.html").read_text().replace("/*BOOT*/", js, 1)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             if u.path == "/api/state":
+                # ?v=N&wait=S: answer once the store moves past version N (or after S s).
+                if "v" in q:
+                    try:
+                        v = int(q["v"][0])
+                    except ValueError:
+                        v = -1
+                    store.wait(lambda: store.version != v, wait_secs(q))
                 return self._send(200, app_state())
             if u.path == "/api/theme":
                 return self._send(200, current_theme())
@@ -1040,6 +1074,8 @@ def make_handler(cfg, store, runner, token):
                     since = int(q.get("rev", ["-1"])[0])
                 except ValueError:
                     since = -1
+                # ?wait=S: hold the request until the chat changes (or S seconds pass).
+                store.wait(lambda: c.get("rev", 0) != since or c.get("deleted"), wait_secs(q))
                 with store.lock:
                     if c.get("rev", 0) == since:
                         return self._send(200, {"unchanged": True})
@@ -1188,10 +1224,7 @@ def server_up(port):
         return False
 
 
-def open_ui():
-    ensure_dirs()
-    cfg = load_config()
-    port = cfg["port"]
+def ensure_server(port):
     if not server_up(port):
         log = open(STATE_DIR / "server.log", "ab")
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"],
@@ -1202,20 +1235,43 @@ def open_ui():
             time.sleep(0.1)
         else:
             sys.exit(f"archpilot: server did not start, see {STATE_DIR / 'server.log'}")
+
+
+def open_ui():
+    ensure_dirs()
+    cfg = load_config()
+    port = cfg["port"]
+    ensure_server(port)
+    how = cfg.get("open_with", "tui")
+    if how == "tui":
+        if hyprland():
+            hide_agent_surface()
+            addr = archpilot_window(port)
+            if addr:
+                hypr_dispatch(f'hl.dsp.focus({{ window = "address:{addr}" }})')
+                return
+        term = cfg.get("terminal", "ghostty")
+        me = str(Path(__file__).resolve())
+        if Path(term).name == "ghostty":
+            argv = [term, "--class=archy47.archpilot", "--title=archpilot", "--gtk-single-instance=false",
+                    "-e", sys.executable, me, "tui"]
+        else:
+            argv = [term, "-e", sys.executable, me, "tui"]
+        subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        return
     url = f"http://127.0.0.1:{port}/?t={(STATE_DIR / 'token').read_text().strip()}"
-    how = cfg.get("open_with", "app")
     chrome = next((b for b in ("google-chrome-stable", "chromium") if shutil.which(b)), None)
     if how == "app" and (chrome or shutil.which("firefox")):
-        # Already open? Focus it instead of starting a second instance.
-        if shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            r = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True)
-            try:
-                if any(c.get("class") == "archpilot" for c in json.loads(r.stdout or "[]")):
-                    subprocess.run(["hyprctl", "dispatch", "focuswindow", "class:archpilot"],
-                                   capture_output=True)
-                    return
-            except ValueError:
-                pass
+        if hyprland():
+            # The agent surface (Super + A) covers the desktop, and only agents belong on it:
+            # a window opened under it would stay hidden. Put it away first.
+            hide_agent_surface()
+            # Already open? Focus it instead of starting a second instance.
+            addr = archpilot_window(port)
+            if addr:
+                hypr_dispatch(f'hl.dsp.focus({{ window = "address:{addr}" }})')
+                return
         if chrome:
             # Chrome's app mode: a plain window with no tabs or address bar, its own profile.
             argv = [chrome, f"--app={url}", "--class=archpilot", "--ozone-platform-hint=auto",
@@ -1230,6 +1286,44 @@ def open_ui():
         subprocess.Popen(["bash", "-c", how.replace("{url}", url)], start_new_session=True)
     else:
         subprocess.Popen(["xdg-open", url], start_new_session=True)
+
+
+def hyprland():
+    return bool(shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+
+
+def hypr_dispatch(lua):
+    """Run a dispatcher. Archy47's Hyprland takes Lua (hl.dsp...), not the old
+    `dispatch focuswindow class:x` form."""
+    subprocess.run(["hyprctl", "dispatch", lua], capture_output=True, timeout=5)
+
+
+def hypr_json(what):
+    r = subprocess.run(["hyprctl", what, "-j"], capture_output=True, text=True, timeout=5)
+    try:
+        return json.loads(r.stdout or "null")
+    except ValueError:
+        return None
+
+
+def archpilot_window(port):
+    """Address of an open archpilot window, or None. On Wayland Chrome ignores --class and
+    names an app window after its URL (chrome-127.0.0.1__-Default), so match that and the
+    page title; Firefox keeps --name ("archpilot"); the terminal app is archy47.archpilot."""
+    for c in hypr_json("clients") or []:
+        cls = c.get("class") or c.get("initialClass") or ""
+        # Ghostty needs a dotted GTK app id, so the terminal window is archy47.archpilot.
+        if cls in ("archpilot", "archy47.archpilot") or (
+                cls.startswith("chrome-127.0.0.1") and c.get("title") == "archpilot"):
+            return c.get("address")
+    return None
+
+
+def hide_agent_surface():
+    for m in hypr_json("monitors") or []:
+        if (m.get("specialWorkspace") or {}).get("name") == "special:agent":
+            hypr_dispatch('hl.dsp.workspace.toggle_special("agent")')
+            return
 
 
 def firefox_profile():
@@ -1275,6 +1369,13 @@ def cli():
         return serve()
     if cmd == "open":
         return open_ui()
+    if cmd == "tui":
+        ensure_dirs()
+        port = load_config()["port"]
+        ensure_server(port)
+        sys.path.insert(0, str(APP_DIR))
+        import tui
+        return tui.run(port, theme=current_theme, theme_file=DMS_COLORS)
     ensure_dirs()
     cfg = load_config()
     if cmd == "stop":

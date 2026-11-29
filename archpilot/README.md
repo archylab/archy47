@@ -1,10 +1,30 @@
 # archpilot
 
-A chat window for changing your Arch + Hyprland + DankMaterialShell setup with
-**Claude Code, Codex or Grok**. You can switch between them, keep several chats,
-and come back to any chat later. No sudo needed, and nothing they do is permanent.
+A terminal app for changing your Arch + Hyprland + DankMaterialShell setup with
+**Claude Code, Codex, Grok or Antigravity**. You can switch between them, keep several
+chats, and come back to any chat later. Nothing they do is permanent.
 
-Open it with **Super+Shift+A** (Super+A on setups without the Archy47 agent surface), from the app launcher ("archpilot"), or by running `archpilot`.
+Open it with **Super+P** (also Super+Shift+A), from the app launcher ("archpilot"), or by
+running `archpilot`: it opens in its own Ghostty window. `archpilot tui` runs it in the
+terminal you're in. Prefer the old browser window? Set `"open_with": "app"` in
+`~/.config/archpilot/config.json`.
+
+| Key | |
+|---|---|
+| Enter / Alt+Enter | Send / new line (↑ in an empty prompt brings back your last message) |
+| Ctrl+P | Command palette: every action, searchable |
+| Ctrl+N | New chat |
+| Alt+↑ / Alt+↓ | Previous / next chat |
+| Ctrl+B | Hide or show the chat list |
+| PgUp / PgDn / End | Scroll the chat; End jumps back to the newest output and follows it |
+| Ctrl+O | Pick the assistant (Claude Code, Codex, Grok, Antigravity) |
+| Ctrl+D / Ctrl+U | Diff / undo the last turn that changed something |
+| Ctrl+X | Stop the running turn |
+| Ctrl+S | Switch between system access and the home-only sandbox |
+| Ctrl+E | Show every step an assistant took |
+| Ctrl+L | Sign in to the assistant (opens a terminal) |
+| Tab | Chat list / prompt; in the list, Enter opens a chat |
+| Ctrl+Q | Quit (the server keeps running) |
 
 ## Why it can't break your system
 

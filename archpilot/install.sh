@@ -10,7 +10,7 @@ DEST_HOME="${1:-$HOME}"
 
 app="$DEST_HOME/.local/share/archpilot"
 mkdir -p "$app" "$DEST_HOME/.local/bin" "$DEST_HOME/.local/share/applications"
-install -m 644 "$SRC/archpilot.py" "$SRC/ui.html" "$SRC/README.md" "$app/"
+install -m 644 "$SRC/archpilot.py" "$SRC/tui.py" "$SRC/ui.html" "$SRC/README.md" "$app/"
 install -Dm 644 "$SRC/archpilot.svg" "$DEST_HOME/.local/share/icons/hicolor/scalable/apps/archpilot.svg"
 
 cat > "$DEST_HOME/.local/bin/archpilot" <<'EOF'

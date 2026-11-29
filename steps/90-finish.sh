@@ -11,7 +11,7 @@ finish() {
   printf '\n  %s%sArchy47 is ready.%s %sInstalled in %dm %ds.%s\n\n' "$C_ACC" "$C_B" "$C_OFF" "$C_DIM" "$((took / 60))" "$((took % 60))" "$C_OFF"
   printf '  %sSuper+Space%s    apps, Theme, Screenshot\n' "$C_B" "$C_OFF"
   printf '  %sSuper+A%s        AI agents: Claude, Codex, Antigravity, Grok side by side\n' "$C_B" "$C_OFF"
-  printf '  %sSuper+Shift+A%s  archpilot: change anything by chatting\n' "$C_B" "$C_OFF"
+  printf '  %sSuper+P%s        archpilot: change anything by asking\n' "$C_B" "$C_OFF"
   printf '  %sSuper+Y%s        wallpapers (each one recolours the desktop)\n' "$C_B" "$C_OFF"
   printf '  %sSuper+Shift+/%s  every shortcut\n\n' "$C_B" "$C_OFF"
   printf '  %sSign in to the AI tools with your own accounts: claude, codex, grok, agy, gh auth login%s\n' "$C_DIM" "$C_OFF"
