@@ -65,6 +65,9 @@ install_system() {
   install_root_file system/usr/local/bin/hypr-session /usr/local/bin/hypr-session 755
   backup_root_file /etc/greetd/config.toml
   install_root_file system/etc/greetd/config.toml /etc/greetd/config.toml
+  # Unlock the gnome-keyring login keyring with the login password.
+  backup_root_file /etc/pam.d/greetd
+  install_root_file system/etc/pam.d/greetd /etc/pam.d/greetd
   install_root_file system/etc/systemd/zram-generator.conf /etc/systemd/zram-generator.conf
 
   # Desktop helpers and launcher entries.
@@ -104,6 +107,9 @@ install_system() {
     enable_units docker.socket
     as_root usermod -aG docker "$USER"
   fi
+  # Every user's session gets the Secret Service (org.freedesktop.secrets).
+  as_root systemctl --global enable gnome-keyring-daemon.socket >/dev/null 2>&1 \
+    || warn "could not enable gnome-keyring-daemon.socket"
   setup_display_manager
   ok "login screen, services, wallpapers, launcher"
 }

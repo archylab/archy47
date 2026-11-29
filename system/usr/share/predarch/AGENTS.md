@@ -21,6 +21,7 @@ https://github.com/krnblds/predarch. You may change the system and its look when
 | Wallpapers | `/usr/share/backgrounds/predarch/`; set one with `dms ipc call wallpaper set <path>` |
 | Launcher names and hidden entries | `/usr/local/lib/predarch/tidy-launcher` (re-run as root after editing) |
 | Login screen | greetd + tuigreet, `/etc/greetd/config.toml` |
+| Keyring (Secret Service) | gnome-keyring, unlocked at login by `/etc/pam.d/greetd`; apps store tokens there |
 | Boot splash | Plymouth theme `predarch` |
 
 ## Colours

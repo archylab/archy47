@@ -6,6 +6,8 @@ dux-shell              # DankMaterialShell: bar, launcher, notifications, lock s
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 hyprpolkitagent
+gnome-keyring          # Secret Service keyring (glab, gh, browsers, VS Code), unlocked at login
+seahorse               # "Passwords and Keys": view and manage the keyring
 xorg-xwayland
 qt6-wayland
 qt6-multimedia
