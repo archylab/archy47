@@ -1,0 +1,20 @@
+#!/bin/sh
+# Predarch session launcher, started by greetd.
+#
+# Hybrid laptops: Hyprland renders on the integrated GPU (it drives the built-in
+# panel, best for battery) and also opens the NVIDIA GPU so ports wired to it
+# (often HDMI) work. The /dev/dri/predarch-* links come from
+# /etc/udev/rules.d/61-predarch-gpu.rules, written by the installer.
+if [ -e /dev/dri/predarch-igpu ]; then
+  if [ -e /dev/dri/predarch-dgpu ]; then
+    export AQ_DRM_DEVICES=/dev/dri/predarch-igpu:/dev/dri/predarch-dgpu
+  else
+    export AQ_DRM_DEVICES=/dev/dri/predarch-igpu
+  fi
+fi
+
+# Virtual machines: the virtual GPU has no usable hardware cursor.
+systemd-detect-virt -q && export HYPRLAND_NO_HW_CURSOR=1
+
+command -v start-hyprland >/dev/null && exec start-hyprland
+exec Hyprland

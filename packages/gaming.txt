@@ -1,0 +1,6 @@
+# Gaming. Skip with --no-gaming.
+steam
+gamemode
+lib32-gamemode
+mangohud
+lib32-mangohud

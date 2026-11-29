@@ -1,0 +1,48 @@
+# Core system. Installed on every Predarch machine.
+base
+base-devel
+linux
+linux-headers
+linux-firmware
+sof-firmware           # laptop audio DSPs (Intel SST/SOF)
+alsa-ucm-conf
+alsa-utils
+dkms                   # rebuilds out-of-tree drivers on kernel updates
+
+sudo
+nano
+vim
+git
+curl
+rsync
+man-db
+man-pages
+bash-completion
+python
+bubblewrap             # archpilot's sandbox
+
+e2fsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+gptfdisk
+efibootmgr
+arch-install-scripts
+
+networkmanager
+bluez
+bluez-utils
+
+pipewire
+pipewire-pulse
+pipewire-alsa
+pipewire-jack
+wireplumber
+
+power-profiles-daemon
+thermald
+fwupd
+bolt                   # Thunderbolt
+lm_sensors
+zram-generator
+reflector

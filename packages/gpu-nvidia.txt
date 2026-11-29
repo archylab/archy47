@@ -1,0 +1,10 @@
+# NVIDIA (Turing / RTX 20 series and newer): open kernel modules + PRIME offload.
+# nvidia-open is built for the stock `linux` kernel; other kernels need nvidia-open-dkms.
+nvidia-open
+nvidia-utils
+lib32-nvidia-utils
+nvidia-settings
+nvidia-prime           # prime-run: start an app on the NVIDIA GPU
+libva-nvidia-driver
+egl-wayland
+opencl-nvidia

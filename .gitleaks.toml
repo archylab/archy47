@@ -1,0 +1,20 @@
+# gitleaks: the default rules (API keys, private keys, tokens) plus personal data
+# that has no place in a distro repo.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "personal-email"
+description = "A real email address (use example.com in docs and templates)"
+regex = '''[A-Za-z0-9._%+-]+@(gmail|googlemail|outlook|hotmail|yahoo|icloud|proton|protonmail)\.[a-z.]+'''
+keywords = ["@gmail", "@googlemail", "@outlook", "@hotmail", "@yahoo", "@icloud", "@proton"]
+
+[[rules]]
+id = "home-path"
+description = "An absolute path into someone's home folder (use $HOME or ~)"
+regex = '''/home/[a-z_][a-z0-9_-]*/'''
+keywords = ["/home/"]
+
+[allowlist]
+description = "The rules themselves, and CI's throwaway test user"
+paths = ['''^\.gitleaks\.toml$''', '''^\.github/workflows/''']

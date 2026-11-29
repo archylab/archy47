@@ -1,0 +1,11 @@
+[Unit]
+Description=CPU power limits that follow the Acer power mode
+After=systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/local/sbin/predator-power
+Restart=always
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+# Predarch: text greeter that starts Hyprland through hypr-session.
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --remember-session --asterisks --cmd /usr/local/bin/hypr-session"
+user = "greeter"

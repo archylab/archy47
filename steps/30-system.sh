@@ -1,0 +1,89 @@
+# shellcheck shell=bash
+# System-wide setup: session launcher, greeter, zram, GPU, services.
+
+# Back up a root-owned file once before Predarch replaces it.
+backup_root_file() {
+  local f=$1
+  [[ -f $f && ! -f $f.pre-predarch ]] || return 0
+  as_root cp -a "$f" "$f.pre-predarch"
+  [[ $DRY_RUN = 1 ]] || info "backed up $f -> $f.pre-predarch"
+}
+
+write_gpu_rules() {
+  local igpu=""
+  ((${#INTEL_GPUS[@]})) && igpu=${INTEL_GPUS[0]}
+  [[ -z $igpu ]] && ((${#AMD_GPUS[@]})) && igpu=${AMD_GPUS[0]}
+  local dgpu=${NVIDIA_GPUS[0]:-}
+
+  # Only hybrid machines need the links (see hypr-session).
+  if [[ -z $igpu || -z $dgpu ]]; then
+    as_root rm -f /etc/udev/rules.d/61-predarch-gpu.rules
+    return 0
+  fi
+  info "Hybrid graphics: iGPU $igpu renders, NVIDIA $dgpu for its outputs and prime-run"
+  write_root_file /etc/udev/rules.d/61-predarch-gpu.rules <<EOF
+# Written by the Predarch installer from this machine's PCI addresses.
+# Stable names for hypr-session, because card0/card1 can swap between boots.
+KERNEL=="card*", KERNELS=="$igpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/predarch-igpu"
+KERNEL=="card*", KERNELS=="$dgpu", SUBSYSTEM=="drm", SUBSYSTEMS=="pci", SYMLINK+="dri/predarch-dgpu"
+EOF
+  # Replaced by the file above (older Predator installer).
+  as_root rm -f /etc/udev/rules.d/61-gpu-symlinks.rules
+  as_root udevadm control --reload
+  as_root udevadm trigger --subsystem-match=drm --action=change
+}
+
+enable_units() {
+  local u
+  for u in "$@"; do
+    if systemctl list-unit-files "$u" >/dev/null 2>&1; then
+      as_root systemctl enable "$u" >/dev/null 2>&1 || warn "could not enable $u"
+    else
+      warn "no unit $u, skipped"
+    fi
+  done
+}
+
+setup_display_manager() {
+  local current
+  current=$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)
+  current=${current##*/}
+  if [[ -n $current && $current != greetd.service ]]; then
+    warn "Another login manager is enabled: $current"
+    if confirm "Switch to greetd (Predarch's login screen)?"; then
+      as_root systemctl disable "$current"
+    else
+      info "Keeping $current. Pick the Hyprland session from it."
+      return 0
+    fi
+  fi
+  enable_units greetd.service
+}
+
+install_system() {
+  step "System configuration"
+  install_root_file system/usr/local/bin/hypr-session /usr/local/bin/hypr-session 755
+  backup_root_file /etc/greetd/config.toml
+  install_root_file system/etc/greetd/config.toml /etc/greetd/config.toml
+  install_root_file system/etc/systemd/zram-generator.conf /etc/systemd/zram-generator.conf
+
+  if ((${#NVIDIA_GPUS[@]})); then
+    install_root_file system/etc/modprobe.d/predarch-nvidia.conf /etc/modprobe.d/predarch-nvidia.conf
+    install_root_file system/etc/systemd/system/nvidia-powerd.service.d/predarch-no-vm.conf \
+      /etc/systemd/system/nvidia-powerd.service.d/predarch-no-vm.conf
+    # Same settings from the older Predator installer.
+    as_root rm -f /etc/modprobe.d/nvidia.conf /etc/modprobe.d/blacklist-nouveau.conf
+  fi
+  write_gpu_rules
+
+  # Groups for brightness keys, input devices and audio.
+  as_root usermod -aG video,input,audio "$USER"
+
+  enable_units NetworkManager.service bluetooth.service power-profiles-daemon.service \
+    thermald.service fstrim.timer systemd-timesyncd.service
+  [[ $BOOTLOADER = systemd-boot ]] && enable_units systemd-boot-update.service
+  ((${#NVIDIA_GPUS[@]})) && enable_units nvidia-suspend.service nvidia-hibernate.service \
+    nvidia-resume.service nvidia-powerd.service
+  setup_display_manager
+  ok "system configured"
+}

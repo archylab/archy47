@@ -1,0 +1,29 @@
+// Predarch fastfetch: logo from /usr/share/predarch (installed with the branding).
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/predarch/logo.txt",
+    "color": { "1": "38;2;225;29;72", "2": "white" },
+    "padding": { "top": 1, "right": 3 }
+  },
+  "display": { "separator": "  " },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    "wm",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "disk",
+    "battery",
+    "break",
+    "colors"
+  ]
+}

@@ -1,0 +1,42 @@
+# Hyprland + DankMaterialShell desktop.
+hyprland
+quickshell
+dux-shell              # DankMaterialShell: bar, launcher, notifications, lock screen
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+hyprpolkitagent
+xorg-xwayland
+qt5-wayland
+qt6-wayland
+qt6-multimedia
+
+greetd
+greetd-tuigreet
+
+kitty
+thunar
+gvfs
+file-roller
+firefox
+fastfetch
+btop
+
+matugen                # wallpaper -> colour scheme
+cava
+cliphist
+wl-clipboard
+grim
+slurp
+brightnessctl
+playerctl
+pavucontrol
+network-manager-applet
+blueman
+
+noto-fonts
+noto-fonts-emoji
+noto-fonts-cjk
+inter-font
+ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+papirus-icon-theme

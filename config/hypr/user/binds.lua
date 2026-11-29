@@ -1,0 +1,109 @@
+-- Keybinds. Add new ones with bind(keys, dispatcher, "description", opts).
+-- Before adding, search this file for the key combo to avoid clashes.
+-- Super + Shift + / shows every bind (DMS cheatsheet, uses the descriptions).
+local v = require("user.vars")
+local mod = v.mod
+local failed = {}
+
+-- One broken bind is recorded and reported; the rest still register.
+local function bind(keys, dispatcher, desc, opts)
+  opts = opts or {}
+  opts.description = desc
+  local ok, err = pcall(hl.bind, keys, dispatcher, opts)
+  if not ok then table.insert(failed, keys .. ": " .. tostring(err)) end
+end
+local function dms(cmd) return hl.dsp.exec_cmd("dms ipc call " .. cmd) end
+local function M(keys) return mod .. " + " .. keys end
+
+-- Apps ----------------------------------------------------------------------
+bind(M("Return"), hl.dsp.exec_cmd(v.terminal),    "Terminal")
+bind(M("E"),      hl.dsp.exec_cmd(v.fileManager), "File manager")
+bind(M("B"),      hl.dsp.exec_cmd(v.browser),     "Browser")
+
+-- Shell (DMS) ---------------------------------------------------------------
+bind(M("K"),             dms("spotlight toggle"),              "Spotlight search (apps, files, calc)")
+bind(M("space"),         dms("spotlight toggle"),              "Spotlight search")
+bind(M("V"),             dms("clipboard toggle"),              "Clipboard history")
+bind(M("N"),             dms("notifications toggle"),          "Notifications")
+bind(M("comma"),         dms("settings focusOrToggle"),        "Shell settings")
+bind(M("Y"),             dms("dash toggle wallpaper"),         "Wallpaper picker")
+bind(M("TAB"),           dms("hypr toggleOverview"),           "Overview of all workspaces")
+bind(M("M"),             dms("processlist focusOrToggle"),     "Process list")
+bind(M("X"),             dms("powermenu toggle"),              "Power menu")
+bind(M("ALT + L"),       dms("lock lock"),                     "Lock screen")
+bind(M("SHIFT + slash"), dms("keybinds toggle hyprland"),      "Show keybind cheatsheet")
+
+-- Windows -------------------------------------------------------------------
+bind(M("Q"),         hl.dsp.window.close(),                          "Close window")
+bind(M("T"),         hl.dsp.window.float({ action = "toggle" }),     "Toggle floating")
+bind(M("F"),         hl.dsp.window.fullscreen(),                     "Fullscreen")
+bind(M("SHIFT + F"), hl.dsp.window.fullscreen({ mode = "maximized" }), "Maximize (keep bar and gaps)")
+bind(M("P"),         hl.dsp.window.pin(),                            "Pin floating window on all workspaces")
+bind(M("C"),         hl.dsp.window.center(),                         "Center floating window")
+bind(M("J"),         hl.dsp.layout("togglesplit"),                   "Toggle split direction")
+bind(M("G"),         hl.dsp.group.toggle(),                          "Group windows into tabs")
+bind(M("ALT + G"),   hl.dsp.group.next(),                            "Next tab in group")
+bind("ALT + Tab", function()
+  hl.dispatch(hl.dsp.window.cycle_next())
+  hl.dispatch(hl.dsp.window.bring_to_top())
+end, "Cycle windows")
+
+-- Arrows: Super = focus, +Shift = move, +Alt = swap, +Ctrl = resize
+for _, dir in ipairs({ "left", "right", "up", "down" }) do
+  bind(M(dir),           hl.dsp.focus({ direction = dir }),       "Focus " .. dir)
+  bind(M("SHIFT + " .. dir), hl.dsp.window.move({ direction = dir }), "Move window " .. dir)
+  bind(M("ALT + " .. dir),   hl.dsp.window.swap({ direction = dir }), "Swap window " .. dir)
+end
+local step = 40
+bind(M("CTRL + left"),  hl.dsp.window.resize({ x = -step, y = 0, relative = true }), "Shrink width",  { repeating = true })
+bind(M("CTRL + right"), hl.dsp.window.resize({ x = step,  y = 0, relative = true }), "Grow width",    { repeating = true })
+bind(M("CTRL + up"),    hl.dsp.window.resize({ x = 0, y = -step, relative = true }), "Shrink height", { repeating = true })
+bind(M("CTRL + down"),  hl.dsp.window.resize({ x = 0, y = step,  relative = true }), "Grow height",   { repeating = true })
+
+-- Workspaces ----------------------------------------------------------------
+for i = 1, 10 do
+  local key = tostring(i % 10)
+  bind(M(key),             hl.dsp.focus({ workspace = i }),       "Workspace " .. i)
+  bind(M("SHIFT + " .. key), hl.dsp.window.move({ workspace = i }), "Move window to workspace " .. i)
+end
+bind(M("S"),         hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
+bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send window to scratchpad")
+
+-- Mouse ---------------------------------------------------------------------
+-- Plain clicks and scrolling are never bound, so apps keep the mouse.
+-- You can also drag a window's border to resize it (see user/overrides.lua).
+bind(M("mouse:272"),         hl.dsp.window.drag(),   "Drag window (Super + left drag)",    { mouse = true })
+bind(M("mouse:273"),         hl.dsp.window.resize(), "Resize window (Super + right drag)", { mouse = true })
+bind(M("mouse:274"),         hl.dsp.window.float({ action = "toggle" }), "Toggle floating (Super + middle click)")
+bind(M("mouse_down"),        hl.dsp.focus({ workspace = "e+1" }),        "Next workspace (Super + scroll)")
+bind(M("mouse_up"),          hl.dsp.focus({ workspace = "e-1" }),        "Previous workspace (Super + scroll)")
+bind(M("SHIFT + mouse_down"), hl.dsp.window.move({ workspace = "e+1" }), "Carry window to next workspace")
+bind(M("SHIFT + mouse_up"),   hl.dsp.window.move({ workspace = "e-1" }), "Carry window to previous workspace")
+bind(M("mouse:276"),         hl.dsp.focus({ workspace = "e+1" }),        "Next workspace (Super + forward button)")
+bind(M("mouse:275"),         hl.dsp.focus({ workspace = "e-1" }),        "Previous workspace (Super + back button)")
+
+-- Screenshots ---------------------------------------------------------------
+bind("Print",         hl.dsp.exec_cmd([[grim -g "$(slurp)" - | wl-copy]]), "Screenshot region to clipboard")
+bind("SHIFT + Print", hl.dsp.exec_cmd([[grim - | wl-copy]]),               "Screenshot screen to clipboard")
+
+-- Session -------------------------------------------------------------------
+bind(M("CTRL + R"),  hl.dsp.reload_config(), "Reload Hyprland config")
+bind(M("SHIFT + M"), hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"), "Log out")
+
+-- Media keys (through DMS so you get its on-screen popups) -------------------
+local media = { locked = true }
+local held  = { locked = true, repeating = true }
+bind("XF86AudioRaiseVolume",  dms("audio increment 3"),              "Volume up",   held)
+bind("XF86AudioLowerVolume",  dms("audio decrement 3"),              "Volume down", held)
+bind("XF86AudioMute",         dms("audio mute"),                     "Mute",        media)
+bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), "Mute mic", { locked = true })
+bind("XF86MonBrightnessUp",   dms([[brightness increment 5 ""]]),    "Brightness up",   { locked = true, repeating = true })
+bind("XF86MonBrightnessDown", dms([[brightness decrement 5 ""]]),    "Brightness down", { locked = true, repeating = true })
+bind("XF86AudioNext",  hl.dsp.exec_cmd("playerctl next"),       "Next track",  { locked = true })
+bind("XF86AudioPlay",  hl.dsp.exec_cmd("playerctl play-pause"), "Play/pause",  { locked = true })
+bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), "Play/pause",  { locked = true })
+bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   "Previous track", { locked = true })
+
+if #failed > 0 then
+  error("some binds failed:\n" .. table.concat(failed, "\n"))
+end

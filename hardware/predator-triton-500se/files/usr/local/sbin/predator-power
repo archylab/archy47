@@ -1,0 +1,43 @@
+#!/bin/sh
+# Applies CPU power limits whenever the platform profile or AC state changes.
+ZONES="/sys/class/powercap/intel-rapl:0 /sys/class/powercap/intel-rapl-mmio:0"
+last=""
+while true; do
+  for PROF in /sys/class/platform-profile/*/; do break; done
+  p=$(cat "${PROF}profile" 2>/dev/null || echo balanced)
+  ac=$(cat /sys/class/power_supply/ACAD/online 2>/dev/null || echo 1)
+  state="$p/$ac"
+  case "$p" in
+    low-power|quiet)        pl1=25; pl2=35; tau=10000000 ;;
+    balanced-performance)   pl1=65; pl2=100; tau=28000000 ;;
+    performance)            pl1=90; pl2=115; tau=63963136 ;;
+    *)                      pl1=45; pl2=65; tau=28000000 ;;
+  esac
+  [ "$ac" = 0 ] && [ "$pl1" -gt 35 ] && pl1=35
+  # Re-check every loop: the firmware rewrites these shortly after a mode change.
+  for z in $ZONES; do
+    [ -d "$z" ] || continue
+    [ "$(cat "$z/constraint_0_power_limit_uw")" = $((pl1 * 1000000)) ] || echo $((pl1 * 1000000)) > "$z/constraint_0_power_limit_uw" 2>/dev/null
+    [ "$(cat "$z/constraint_1_power_limit_uw")" = $((pl2 * 1000000)) ] || echo $((pl2 * 1000000)) > "$z/constraint_1_power_limit_uw" 2>/dev/null
+    [ "$state" = "$last" ] || echo $tau > "$z/constraint_0_time_window_us" 2>/dev/null
+  done
+  if [ "$state" != "$last" ]; then
+    logger -t predator-power "profile=$p ac=$ac -> PL1=${pl1}W PL2=${pl2}W"
+    last="$state"
+  fi
+  # Fan boost: the firmware lets the CPU sit at 90+ C with fans at half speed.
+  # Above 85 C go to full fans; back to automatic below 70 C (only if we boosted them).
+  FAN=/sys/devices/platform/acer-wmi/predator_sense/fan_speed
+  # Use the average of the last 5 readings (10 s): the package sensor spikes for a split second.
+  now=$(for h in /sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" = coretemp ] && cat "$h/temp1_input"; done | head -1)
+  [ -n "$now" ] && hist=$(echo "$hist $now" | awk '{for (i = (NF > 5 ? NF - 4 : 1); i <= NF; i++) printf "%s ", $i}')
+  T=$(echo "$hist" | awk '{s = 0; for (i = 1; i <= NF; i++) s += $i; if (NF) printf "%d", s / NF}')
+  if [ -w "$FAN" ] && [ -n "$T" ]; then
+    if [ -z "$boost" ] && [ "$T" -ge 85000 ]; then
+      echo "100,100" > "$FAN" && boost=1 && logger -t predator-power "CPU $((T/1000))C -> fans full"
+    elif [ -n "$boost" ] && [ "$T" -le 70000 ]; then
+      echo "0,0" > "$FAN" && boost="" && logger -t predator-power "CPU $((T/1000))C -> fans auto"
+    fi
+  fi
+  sleep 2
+done

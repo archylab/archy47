@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archpilot</title>
+<style>
+  :root {
+    --bg: #14131a; --panel: #1b1a23; --raise: #24232f; --line: #33313f;
+    --text: #e6e1f0; --dim: #9c96ad; --accent: #d7afff; --blue: #87afff;
+    --green: #afd787; --red: #ff8787; --amber: #ffd787;
+    --mono: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.55 Inter, "Noto Sans", system-ui, sans-serif;
+         display: grid; grid-template-columns: 270px 1fr; overflow: hidden; }
+  button { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.ghost { background: none; border-color: transparent; color: var(--dim); }
+  button.ghost:hover { color: var(--text); border-color: var(--line); }
+  button.danger:hover { border-color: var(--red); color: var(--red); }
+  button:disabled { opacity: .45; cursor: default; }
+
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .brand { padding: 16px 16px 6px; font-weight: 650; letter-spacing: .2px; display: flex; align-items: baseline; gap: 8px; }
+  .brand small { color: var(--dim); font-weight: 400; font-size: 12.5px; }
+  .sandbox { margin: 4px 16px 12px; font-size: 12.5px; color: var(--dim); display: flex; gap: 7px; align-items: baseline; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; transform: translateY(-1px); }
+  .ok { background: var(--green); } .bad { background: var(--red); } .busy { background: var(--amber); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .agents { padding: 0 10px 8px; display: grid; gap: 6px; }
+  .agent { display: flex; align-items: center; gap: 4px; }
+  .agent button.new { flex: 1; text-align: left; display: flex; align-items: center; gap: 8px; }
+  .agent .tag { margin-left: auto; font-size: 11.5px; color: var(--dim); }
+  .hdr { padding: 12px 16px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .convs { overflow-y: auto; flex: 1; padding: 0 8px 12px; }
+  .conv { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; color: var(--dim); }
+  .conv:hover, .conv.sel { background: var(--raise); color: var(--text); }
+  .conv .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .conv .who { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; flex: none; }
+  .foot { border-top: 1px solid var(--line); padding: 10px 16px; font-size: 12.5px; color: var(--dim); }
+  .foot code { font-family: var(--mono); color: var(--text); }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .top { display: flex; align-items: center; gap: 10px; padding: 12px 22px; border-bottom: 1px solid var(--line); min-height: 56px; }
+  .top h1 { font-size: 16px; margin: 0; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log { flex: 1; overflow-y: auto; padding: 22px 0 30px; }
+  .col { max-width: 860px; margin: 0 auto; padding: 0 26px; }
+  .msg { margin: 0 0 22px; }
+  .msg.user .bubble { background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
+                      white-space: pre-wrap; margin-left: 15%; }
+  .msg .meta { font-size: 12px; color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  .msg.system { color: var(--dim); font-size: 13.5px; border-left: 2px solid var(--line); padding-left: 12px; white-space: pre-wrap; }
+  .md p { margin: 0 0 10px; } .md ul, .md ol { margin: 0 0 10px; padding-left: 22px; }
+  .md h1, .md h2, .md h3, .md h4 { font-size: 15.5px; margin: 16px 0 6px; }
+  .md code { font-family: var(--mono); font-size: 13px; background: var(--raise); padding: 1px 5px; border-radius: 5px; }
+  .md a { color: var(--blue); }
+  .code { margin: 6px 0 12px; }
+  .code pre { background: #0f0e14; border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; overflow-x: auto;
+              font: 13px/1.5 var(--mono); margin: 0; }
+  .code.root pre { border-color: #6b5a2a; }
+  .code .bar { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  .code .bar .lbl { flex: 1; }
+  .code.root .bar .lbl { color: var(--amber); }
+  .code button { font-size: 12px; padding: 2px 9px; }
+  .acts { margin: 2px 0 10px; }
+  .act { font: 12.5px/1.45 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 14px; position: relative; }
+  .act::before { content: "›"; position: absolute; left: 2px; color: var(--accent); }
+  .acts details summary { font-size: 12.5px; color: var(--dim); cursor: pointer; }
+  .turnfoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--dim); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; color: var(--text); }
+  .chip.A { border-color: #4a6b38; } .chip.D { border-color: #7a3b3b; text-decoration: line-through; }
+  .check { border-radius: 8px; padding: 8px 12px; margin-top: 8px; font-size: 13.5px; white-space: pre-wrap; }
+  .check.bad { background: #2b1719; border: 1px solid #6e3035; color: #ffc9c9; }
+  .check.good { color: var(--green); padding: 0; margin-top: 6px; }
+  .err { background: #2b1719; border: 1px solid #6e3035; border-radius: 8px; padding: 9px 12px; color: #ffc9c9; white-space: pre-wrap; font-size: 13.5px; }
+  .thinking { color: var(--dim); font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .empty { color: var(--dim); text-align: center; margin-top: 12vh; }
+  .empty h2 { color: var(--text); font-weight: 600; font-size: 22px; margin-bottom: 6px; }
+  .ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; max-width: 760px; margin: 22px auto 0; text-align: left; }
+  .ideas button { padding: 11px 13px; color: var(--dim); text-align: left; line-height: 1.4; }
+  .ideas button:hover { color: var(--text); }
+
+  .composer { border-top: 1px solid var(--line); padding: 14px 0 16px; background: var(--bg); }
+  .box { display: flex; gap: 10px; align-items: flex-end; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 8px 8px 14px; }
+  .box:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; resize: none; background: none; border: 0; color: var(--text); font: inherit; max-height: 40vh; min-height: 26px; padding: 4px 0; outline: none; }
+  .send { background: var(--accent); color: #1a1424; border: 0; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--dim); margin-top: 6px; display: flex; justify-content: space-between; gap: 10px; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: min(1000px, 92vw); max-height: 86vh; padding: 0; }
+  dialog::backdrop { background: #0009; }
+  dialog .dh { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  dialog .dh b { flex: 1; }
+  dialog pre { margin: 0; padding: 14px 16px; overflow: auto; max-height: calc(86vh - 60px); font: 12.5px/1.5 var(--mono); }
+  .add { color: var(--green); } .del { color: var(--red); } .hunk { color: var(--blue); } .fileh { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">archpilot <small>change your setup by chatting</small></div>
+  <div class="sandbox" id="sandbox"><span class="dot busy"></span><span>checking sandbox…</span></div>
+  <div class="agents" id="agents"></div>
+  <div class="hdr">Chats</div>
+  <div class="convs" id="convs"></div>
+  <div class="foot">Desktop broken? From any terminal or TTY:<br><code>archpilot undo</code> · <code>archpilot history</code></div>
+</aside>
+<main>
+  <div class="top">
+    <h1 id="title">archpilot</h1>
+    <button class="ghost danger" id="del" hidden title="Remove this chat from the list">Delete chat</button>
+  </div>
+  <div class="log" id="log"><div class="col" id="msgs"></div></div>
+  <div class="composer" id="composer" hidden>
+    <div class="col">
+      <div class="box">
+        <textarea id="input" rows="1" placeholder="Ask for a change, e.g. “make the gaps smaller and blur the bar”"></textarea>
+        <button id="stop" hidden>Stop</button>
+        <button class="send" id="send">Send</button>
+      </div>
+      <div class="hint"><span id="who"></span><span>Enter to send · Shift+Enter for a new line · every turn can be undone</span></div>
+    </div>
+  </div>
+</main>
+<dialog id="dlg"><div class="dh"><b>Changes</b><button class="ghost" id="dlgClose">Close</button></div><pre id="dlgBody"></pre></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const IDEAS = [
+  "Make window gaps smaller and borders thinner",
+  "Add a keybind to screenshot a region and copy it",
+  "Switch the colour scheme to something warmer",
+  "Turn on night light from sunset to sunrise",
+  "Give kitty a slightly bigger font and 90% opacity",
+  "What would I need to install to get Bluetooth audio working?",
+];
+let state = { agents: {}, conversations: [] };
+let cur = null, curRev = -1, curConv = null;
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Archpilot": "1" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// tiny markdown: fenced code, headings, lists, bold, italics, inline code, links
+function md(src) {
+  const out = []; const lines = src.replace(/\r/g, "").split("\n");
+  let i = 0, para = [], list = null;
+  const flushP = () => { if (para.length) { out.push("<p>" + inline(para.join("\n")).replace(/\n/g, "<br>") + "</p>"); para = []; } };
+  const flushL = () => { if (list) { out.push(`<${list.t}>` + list.items.map(x => "<li>" + inline(x) + "</li>").join("") + `</${list.t}>`); list = null; } };
+  while (i < lines.length) {
+    const l = lines[i];
+    const fence = l.match(/^\s*```\s*([\w+-]*)/);
+    if (fence) {
+      flushP(); flushL(); const body = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
+      i++; out.push(codeBlock(body.join("\n"), fence[1])); continue;
+    }
+    const h = l.match(/^(#{1,4})\s+(.*)/);
+    const li = l.match(/^\s*([-*]|\d+[.)])\s+(.*)/);
+    if (h) { flushP(); flushL(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); }
+    else if (li) { flushP(); const t = /\d/.test(li[1]) ? "ol" : "ul"; if (!list || list.t !== t) { flushL(); list = { t, items: [] }; } list.items.push(li[2]); }
+    else if (!l.trim()) { flushP(); flushL(); }
+    else if (list && /^\s{2,}\S/.test(l)) { list.items[list.items.length - 1] += " " + l.trim(); }
+    else { flushL(); para.push(l); }
+    i++;
+  }
+  flushP(); flushL(); return out.join("");
+}
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  s = esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s"]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, n) => "<code>" + esc(codes[n]) + "</code>");
+}
+function codeBlock(code, lang) {
+  const root = /(^|\n|;|&&|\|\|)\s*(sudo|pkexec|doas|run0)\s/.test(code);
+  const lbl = root ? "needs your password — run it yourself in a terminal" : (lang || "");
+  return `<div class="code${root ? " root" : ""}"><div class="bar"><span class="lbl">${esc(lbl)}</span>` +
+    `<button data-copy>Copy</button></div><pre>${esc(code)}</pre></div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  await navigator.clipboard.writeText(b.closest(".code").querySelector("pre").textContent);
+  b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1400);
+});
+
+// sidebar
+function renderSide() {
+  const sb = state.sandbox || {};
+  $("sandbox").innerHTML = `<span class="dot ${sb.ok ? "ok" : "bad"}"></span><span>${esc(sb.ok ? "Sandboxed · no sudo · undo anything" : "Sandbox problem: " + (sb.msg || "unknown"))}</span>`;
+  $("agents").innerHTML = Object.entries(state.agents).map(([k, a]) => `
+    <div class="agent">
+      <button class="new" ${a.installed ? "" : "disabled"} onclick="newChat('${esc(k)}')" title="Start a new chat with ${esc(a.label)}">
+        <span>＋ ${esc(a.label)}</span><span class="tag">${a.installed ? "" : "not installed"}</span></button>
+      <button class="ghost" ${a.installed ? "" : "disabled"} onclick="login('${esc(k)}')" title="Open ${esc(a.label)} in a terminal to sign in">Sign in</button>
+    </div>`).join("");
+  $("convs").innerHTML = state.conversations.map(c => `
+    <div class="conv${c.id === cur ? " sel" : ""}" onclick="openConv('${esc(c.id)}')">
+      ${c.busy ? '<span class="dot busy"></span>' : ""}<span class="t">${esc(c.title)}</span>
+      <span class="who">${esc((state.agents[c.agent] || {}).label || c.agent)}</span></div>`).join("")
+    || `<div class="conv" style="cursor:default">No chats yet</div>`;
+}
+async function refreshState() { try { state = await api("/api/state"); renderSide(); } catch (e) { } }
+
+// conversation view
+function ideasHtml(fn) { return `<div class="ideas">${IDEAS.map(t => `<button onclick="${fn}(this.textContent)">${esc(t)}</button>`).join("")}</div>`; }
+function welcome() {
+  cur = null; curConv = null; $("composer").hidden = true; $("del").hidden = true; $("title").textContent = "archpilot";
+  $("msgs").innerHTML = `<div class="empty"><h2>What do you want to change?</h2>
+    <div>Pick an assistant on the left. They can edit your dotfiles but can't touch the system or use sudo,<br>and every change is snapshotted so you can undo it in one click.</div>${ideasHtml("quick")}</div>`;
+}
+function quick(text) {
+  const first = Object.entries(state.agents).find(([, a]) => a.installed);
+  if (!first) return alert("None of the assistants are installed yet.");
+  newChat(first[0], text);
+}
+function sendIdea(text) { $("input").value = text; send(); }
+async function newChat(agent, text) {
+  const c = await api("/api/new", { agent });
+  await openConv(c.id); refreshState();
+  if (text) sendIdea(text); else $("input").focus();
+}
+async function openConv(id) {
+  if (cur !== id) { cur = id; curRev = -1; }
+  await poll(true); renderSide(); $("input").focus();
+}
+async function poll(force) {
+  if (!cur) return;
+  try {
+    const c = await api(`/api/conv/${cur}?rev=${force ? -1 : curRev}`);
+    if (c.unchanged || c.id !== cur) return;
+    curConv = c; curRev = c.rev; renderConv();
+  } catch (e) { }
+}
+function renderTurn(m, a) {
+  const running = m.status === "running" || m.status === "queued";
+  let body = "", acts = [];
+  const flush = () => {
+    if (!acts.length) return;
+    const items = acts.map(t => `<div class="act">${esc(t)}</div>`).join("");
+    body += acts.length > 4 && !running ? `<div class="acts"><details><summary>${acts.length} steps</summary>${items}</details></div>` : `<div class="acts">${items}</div>`;
+    acts = [];
+  };
+  for (const p of m.parts) { if (p.kind === "activity") acts.push(p.text); else { flush(); body += `<div class="md">${md(p.text)}</div>`; } }
+  flush();
+  if (m.status === "queued") body += `<div class="thinking"><span class="dot busy"></span>Waiting for another chat to finish…</div>`;
+  else if (m.status === "running") body += `<div class="thinking"><span class="dot busy"></span>Working…</div>`;
+  if (m.status === "failed") body += `<div class="err">${esc(m.error || "Something went wrong.")}</div>`;
+  if (m.status === "stopped") body += `<div class="msg system" style="margin:6px 0 0">Stopped.</div>`;
+  for (const ck of m.checks || []) body += ck.ok ? `<div class="check good">✓ ${esc(ck.name)}: ${esc(ck.output)}</div>`
+    : `<div class="check bad"><b>${esc(ck.name)} has problems:</b>\n${esc(ck.output)}\n<button onclick="fixIt('${m.turn}')" style="margin-top:8px">Ask to fix it</button> <button onclick="undo('${m.turn}')" style="margin-top:8px">Undo this turn</button></div>`;
+  if (!running && (m.changes || []).length) {
+    const chips = m.changes.slice(0, 12).map(ch => `<span class="chip ${esc(ch.status)}">~/${esc(ch.path)}</span>`).join("")
+      + (m.changes.length > 12 ? `<span class="chip">+${m.changes.length - 12} more</span>` : "");
+    body += `<div class="turnfoot"><span>Changed ${m.changes.length} file${m.changes.length > 1 ? "s" : ""}</span><div class="chips">${chips}</div>
+      <button class="ghost" onclick="showDiff('${m.turn}')">View changes</button>
+      ${m.undone ? `<span>· undone</span>` : `<button class="ghost danger" onclick="undo('${m.turn}')">Undo</button>`}</div>`;
+  } else if (!running && m.status === "done") body += `<div class="turnfoot">No files changed</div>`;
+  const time = new Date(m.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `<div class="msg"><div class="meta"><b>${esc(a.label)}</b><span>${time}</span></div>${body}</div>`;
+}
+function renderConv() {
+  const c = curConv, a = state.agents[c.agent] || { label: c.agent };
+  $("title").textContent = c.title; $("composer").hidden = false; $("del").hidden = false;
+  $("who").textContent = `Talking to ${a.label}`;
+  const log = $("log"); const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  let busyTurn = null;
+  const html = c.messages.map(m => {
+    if (m.role === "user") return `<div class="msg user"><div class="bubble">${esc(m.text)}</div></div>`;
+    if (m.role === "system") return `<div class="msg system">${esc(m.text)}</div>`;
+    if (m.status === "running" || m.status === "queued") busyTurn = m.turn;
+    return renderTurn(m, a);
+  }).join("");
+  $("msgs").innerHTML = html || `<div class="empty"><h2>${esc(a.label)}</h2><div>Describe what you'd like to change.</div>${ideasHtml("sendIdea")}</div>`;
+  $("stop").hidden = !busyTurn; $("stop").dataset.turn = busyTurn || ""; $("send").disabled = !!busyTurn;
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+async function send() {
+  const text = $("input").value.trim();
+  if (!text || !cur || $("send").disabled) return;
+  try { await api("/api/send", { conv: cur, text }); $("input").value = ""; grow(); await poll(true); $("log").scrollTop = 1e9; refreshState(); }
+  catch (e) { alert(e.message); }
+}
+async function undo(turn) {
+  if (!confirm("Put the files this turn changed back the way they were?")) return;
+  try {
+    const r = await api("/api/undo", { turn }); await poll(true);
+    if (r.skipped.length) alert("Some files were edited again later and were left alone:\n" + r.skipped.join("\n"));
+  } catch (e) { alert(e.message); }
+}
+function fixIt(turn) {
+  const m = curConv.messages.find(x => x.turn === turn);
+  sendIdea("The config check failed after your change:\n\n" + (m.checks || []).filter(c => !c.ok).map(c => c.name + ":\n" + c.output).join("\n\n") + "\n\nPlease fix it.");
+}
+async function showDiff(turn) {
+  try {
+    const { diff } = await api(`/api/diff/${turn}`);
+    $("dlgBody").innerHTML = diff.split("\n").map(l => {
+      const cls = l.startsWith("diff --git") ? "fileh" : l.startsWith("@@") ? "hunk" : (l.startsWith("+") && !l.startsWith("+++")) ? "add" : (l.startsWith("-") && !l.startsWith("---")) ? "del" : "";
+      return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
+    }).join("\n");
+    $("dlg").showModal();
+  } catch (e) { alert(e.message); }
+}
+async function login(agent) { try { await api("/api/login", { agent }); } catch (e) { alert(e.message); } }
+
+function grow() { const t = $("input"); t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+$("input").addEventListener("input", grow);
+$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$("send").onclick = send;
+$("dlgClose").onclick = () => $("dlg").close();
+$("stop").onclick = () => api("/api/stop", { turn: $("stop").dataset.turn }).then(() => poll(true));
+$("del").onclick = async () => {
+  if (!confirm("Delete this chat from the list? (Snapshots and undo history are kept.)")) return;
+  await api("/api/rename", { conv: cur, delete: true }); welcome(); refreshState();
+};
+
+welcome();
+refreshState().then(() => { const h = location.hash.slice(1); if (h) openConv(h); });
+setInterval(() => poll(false), 700);
+setInterval(refreshState, 2500);
+</script>
+</body>
+</html>
