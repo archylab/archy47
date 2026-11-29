@@ -1,6 +1,7 @@
 -- The 3-finger swipe in config/hypr/user/input.lua, run against a stand-in for
 -- Hyprland's hl API. Run: lua tests/gestures.lua (from the repo root)
-local state = { special = nil, grouped = false }
+local state = { special = nil, grouped = false, ws = 2, open = { 1, 2, 3 } }
+package.path = "config/hypr/?.lua;" .. package.path
 local dispatched, gestures = {}, {}
 
 local function dsp(name) return function(arg) return { name = name, arg = arg } end end
@@ -12,6 +13,17 @@ hl = {
     return { active_special_workspace = state.special and { name = state.special } or nil }
   end,
   get_active_window = function() return { group = state.grouped and {} or nil } end,
+  -- Workspaces: state.ws is the current one (a number, or "desktop"); state.open the
+  -- numbered ones that exist.
+  get_active_workspace = function()
+    if state.ws == "desktop" then return { name = "desktop" } end
+    return { id = state.ws, name = tostring(state.ws) }
+  end,
+  get_workspaces = function()
+    local list = { { name = "desktop" } }
+    for _, id in ipairs(state.open) do list[#list + 1] = { id = id, name = tostring(id) } end
+    return list
+  end,
   dsp = {
     exec_cmd = dsp("exec_cmd"),
     focus = dsp("focus"),
@@ -53,10 +65,22 @@ end
 
 print("== 3-finger swipe")
 state.special = nil
-expect("desktop, fingers left: next workspace", play(-200), "workspace e+1")
-expect("desktop, fingers right: previous workspace", play(200), "workspace e-1")
-expect("desktop, tiny swipe: nothing", play(-40), "nothing")
-expect("desktop, cancelled: nothing", play(-200, true), "nothing")
+expect("on 2, fingers left: next workspace", play(-200), "workspace 3")
+expect("on 2, fingers right: previous workspace", play(200), "workspace 1")
+expect("on 2, tiny swipe: nothing", play(-40), "nothing")
+expect("on 2, cancelled: nothing", play(-200, true), "nothing")
+state.ws = 1
+expect("on 1, fingers right: the desktop", play(200), "workspace name:desktop")
+state.ws = "desktop"
+expect("desktop, fingers right: nothing (no wrap)", play(200), "nothing")
+expect("desktop, fingers left: first workspace", play(-200), "workspace 1")
+state.ws = 3
+expect("on the last, fingers left: nothing (no wrap)", play(-200), "nothing")
+state.open = {}
+state.ws = "desktop"
+expect("desktop, no workspaces yet: workspace 1", play(-200), "workspace 1")
+state.open = { 1, 2, 3 }
+state.ws = 2
 
 state.special = "special:agent"
 expect("agents open, fingers left: next agent", play(-200), "next agent")
@@ -67,7 +91,7 @@ expect("agents tabbed, fingers right: previous tab", play(200), "group.prev")
 state.grouped = false
 
 state.special = "special:magic"
-expect("scratchpad open: workspace as usual", play(-200), "workspace e+1")
+expect("scratchpad open: workspace as usual", play(-200), "workspace 3")
 
 print("== 3-finger swipe up/down")
 local function vertical(g)

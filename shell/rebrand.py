@@ -218,6 +218,17 @@ patch("DMSShell.qml", "    DesktopWidgetLayer {}\n",
 patch("Services/AppSearchService.qml", 'comment: "dms",', 'comment: "Archy47",', count=8)
 patch("Services/AppSearchService.qml", 'icon: "svg+corner:" + dmsLogoPath + "|', 'icon: "material:', count=5)
 
+# Desktop at the far left of the workspaces (config/hypr/user/workspaces.lua): a Home
+# button before the workspace pills (shell/overlay/Modules/DBar/Widgets/Archy47HomePill.qml),
+# and the desktop's own workspace ("desktop") gets no pill of its own.
+patch("Modules/DBar/Widgets/WorkspaceSwitcher.qml",
+      "        Repeater {\n            id: workspaceRepeater\n",
+      "        Archy47HomePill {\n            switcher: root\n        }\n\n"
+      "        Repeater {\n            id: workspaceRepeater\n")
+patch("Common/WorkspaceModel.js",
+      "    const regular = raw.workspaces.filter(ws => !hyprlandSpecial(ws));\n",
+      "    const regular = raw.workspaces.filter(ws => !hyprlandSpecial(ws) && ws.name !== \"desktop\");\n")
+
 # Upstream's "What's New" window lists Dux Modular Shell's features under Archy47's
 # version, and opened over the desktop at first login. Archy47's notes live in its README.
 patch("Services/ChangelogService.qml", "readonly property bool changelogEnabled: true",

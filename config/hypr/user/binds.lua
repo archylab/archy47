@@ -69,18 +69,12 @@ for i = 1, 10 do
   bind(M(key),             hl.dsp.focus({ workspace = i }),       "Workspace " .. i)
   bind(M("SHIFT + " .. key), hl.dsp.window.move({ workspace = i }), "Move window to workspace " .. i)
 end
--- Super + Up/Down: previous/next workspace on this monitor, wrapping around.
--- Repeats while held. The pointer stays exactly where it was (no warp to the new
--- workspace's window), so the mouse never jumps.
-local function cycle_workspace(delta)
-  return function()
-    local pos = hl.get_cursor_pos()
-    hl.dispatch(hl.dsp.focus({ workspace = delta }))
-    if pos then hl.dispatch(hl.dsp.cursor.move({ x = pos.x, y = pos.y })) end
-  end
-end
-bind(M("down"), cycle_workspace("m+1"), "Next workspace",     { repeating = true })
-bind(M("up"),   cycle_workspace("m-1"), "Previous workspace", { repeating = true })
+-- Super + Up/Down: step along desktop, 1, 2, 3... (user/workspaces.lua). Stops at the
+-- ends instead of wrapping; repeats while held. The pointer never moves (overrides.lua).
+local ws = require("user.workspaces")
+bind(M("down"), function() ws.step(1) end,  "Next workspace",     { repeating = true })
+bind(M("up"),   function() ws.step(-1) end, "Previous workspace (desktop at the far end)", { repeating = true })
+bind(M("D"),    ws.toggle_desktop,          "Show the desktop (again: back)")
 bind(M("S"),         hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send window to scratchpad")
 
@@ -97,12 +91,12 @@ bind(M("ALT + A"),       hl.dsp.exec_cmd("archy47-agent shuffle"), "Agents: shuf
 bind(M("mouse:272"),         hl.dsp.window.drag(),   "Drag window (Super + left drag)",    { mouse = true })
 bind(M("mouse:273"),         hl.dsp.window.resize(), "Resize window (Super + right drag)", { mouse = true })
 bind(M("mouse:274"),         hl.dsp.window.float({ action = "toggle" }), "Toggle floating (Super + middle click)")
-bind(M("mouse_down"),        hl.dsp.focus({ workspace = "e+1" }),        "Next workspace (Super + scroll)")
-bind(M("mouse_up"),          hl.dsp.focus({ workspace = "e-1" }),        "Previous workspace (Super + scroll)")
+bind(M("mouse_down"),        function() ws.step(1) end,                  "Next workspace (Super + scroll)")
+bind(M("mouse_up"),          function() ws.step(-1) end,                 "Previous workspace (Super + scroll)")
 bind(M("SHIFT + mouse_down"), hl.dsp.window.move({ workspace = "e+1" }), "Carry window to next workspace")
 bind(M("SHIFT + mouse_up"),   hl.dsp.window.move({ workspace = "e-1" }), "Carry window to previous workspace")
-bind(M("mouse:276"),         hl.dsp.focus({ workspace = "e+1" }),        "Next workspace (Super + forward button)")
-bind(M("mouse:275"),         hl.dsp.focus({ workspace = "e-1" }),        "Previous workspace (Super + back button)")
+bind(M("mouse:276"),         function() ws.step(1) end,                  "Next workspace (Super + forward button)")
+bind(M("mouse:275"),         function() ws.step(-1) end,                 "Previous workspace (Super + back button)")
 
 -- Screenshots ---------------------------------------------------------------
 -- Copied to the clipboard and saved to ~/Pictures/Screenshots (also in the launcher).

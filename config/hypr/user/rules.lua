@@ -52,7 +52,7 @@ local moved_at = {}      -- address -> time it was moved off the surface
 hl.on("window.open", function(w)
   if not w or not w.workspace or w.workspace.name ~= "special:agent" or on_agent_surface_ok(w) then return end
   local mon = w.monitor
-  local target = mon and mon.active_workspace and mon.active_workspace.id
+  local target = mon and require("user.workspaces").home_for_windows(mon.active_workspace)
   if not target then return end
   moved_at[w.address] = os.time()
   hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address, follow = false }))

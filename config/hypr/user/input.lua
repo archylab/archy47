@@ -45,7 +45,7 @@ hl.gesture({
           hl.dispatch(hl.dsp.window.cycle_next({ next = forward, tiled = true }))
         end
       else
-        hl.dispatch(hl.dsp.focus({ workspace = forward and "e+1" or "e-1" }))
+        require("user.workspaces").step(forward and 1 or -1)  -- stops at the desktop / last one
       end
     end,
   },

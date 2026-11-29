@@ -30,6 +30,7 @@ end
 load("user.env")
 load("user.autostart")
 load("user.look")
+load("user.workspaces")
 load("user.input")
 load("user.rules")
 load("user.binds")
