@@ -16,13 +16,20 @@ jobs:
         run: |
           shellcheck --version
           shellcheck -x -s bash install.sh lib/*.sh steps/*.sh hardware/*/install.sh \
-            hardware/*/profile.conf tools/*.sh archpilot/install.sh
+            hardware/*/profile.conf tools/*.sh archpilot/install.sh tests/*.sh
           python3 -m py_compile system/usr/local/bin/archy47-theme archpilot/archpilot.py \
             branding/logo/generate.py
           shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
             system/usr/local/bin/archy47-screenshot system/usr/local/bin/archy47-session \
             system/usr/local/lib/archy47/tidy-launcher get.sh \
             hardware/*/files/usr/local/sbin/* config/hypr/check.sh .githooks/pre-commit
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: hardware detection and quirks on made-up machines
+        run: tests/hardware.sh
 
   secrets:
     runs-on: ubuntu-latest

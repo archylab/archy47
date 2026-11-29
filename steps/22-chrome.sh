@@ -45,7 +45,7 @@ install_browser() {
   step "Browser"
   if has_pkg google-chrome; then
     set_default_browser
-    ok "Google Chrome (already installed)"
+    ok "Google Chrome (already installed), with LastPass"
     return 0
   fi
   if [[ $DRY_RUN = 1 ]]; then
@@ -61,7 +61,7 @@ install_browser() {
      && build_chrome "$tmp/google-chrome"; then
     rm -rf "$tmp"
     set_default_browser
-    ok "Google Chrome, set as default"
+    ok "Google Chrome with LastPass, set as default"
   else
     rm -rf "$tmp"
     warn "couldn't install Google Chrome (see the log); installing Firefox instead"
@@ -70,10 +70,24 @@ install_browser() {
   fi
 }
 
+# LastPass: Chrome offers to turn the extension on the first time it starts (one click),
+# and keeps it updated from the Chrome Web Store. Removable like any other extension.
+add_lastpass() {
+  install_root_file system/usr/share/google-chrome/extensions/hdokiejnpimakedhajhdlcegeplioahd.json \
+    /usr/share/google-chrome/extensions/hdokiejnpimakedhajhdlcegeplioahd.json
+}
+
 set_default_browser() {
+  add_lastpass
   [[ $DRY_RUN = 1 ]] && return 0
-  has_cmd xdg-settings && run xdg-settings set default-web-browser google-chrome.desktop
-  has_cmd xdg-mime && run xdg-mime default google-chrome.desktop \
-    x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml
+  # A brand-new account has no ~/.config yet, and xdg-mime won't create it.
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
+  if has_cmd xdg-settings; then
+    run xdg-settings set default-web-browser google-chrome.desktop || warn "couldn't make Chrome the default browser"
+  fi
+  if has_cmd xdg-mime; then
+    run xdg-mime default google-chrome.desktop \
+      x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml || true
+  fi
   return 0
 }

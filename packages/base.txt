@@ -27,6 +27,7 @@ ntfs-3g
 efibootmgr
 
 networkmanager
+wireless-regdb         # Wi-Fi channel and power rules for your country
 bluez
 bluez-utils
 
@@ -37,7 +38,6 @@ pipewire-jack
 wireplumber
 
 power-profiles-daemon
-thermald
 fwupd
 bolt                   # Thunderbolt
 lm_sensors

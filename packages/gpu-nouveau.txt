@@ -1,0 +1,7 @@
+# NVIDIA GPUs older than Turing (GTX 10 series and earlier): the open-source nouveau driver.
+# nvidia-open doesn't support them; NVIDIA's own legacy driver is in the AUR
+# (nvidia-580xx-dkms) for anyone who wants it. Hardware cursor is off (see hypr-session).
+mesa
+lib32-mesa
+vulkan-nouveau
+lib32-vulkan-nouveau

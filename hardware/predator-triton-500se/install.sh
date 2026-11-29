@@ -13,7 +13,11 @@ profile_dir() { echo "$ARCHY47_ROOT/hardware/predator-triton-500se"; }
 linuwu_build_source() {
   local tmp
   tmp=$(mktemp -d)
-  git clone -q "$LINUWU_REPO" "$tmp/src" || die "could not clone $LINUWU_REPO"
+  if [[ -d $ARCHY47_ROOT/prebuilt/linuwu-sense/.git ]]; then
+    git clone -q "$ARCHY47_ROOT/prebuilt/linuwu-sense" "$tmp/src" || die "could not copy linuwu-sense"
+  else
+    git clone -q "$LINUWU_REPO" "$tmp/src" || die "could not clone $LINUWU_REPO"
+  fi
   git -C "$tmp/src" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT" \
     || die "upstream commit $LINUWU_COMMIT not found"
   git -C "$tmp/src" apply "$(profile_dir)/linuwu-sense.patch" \

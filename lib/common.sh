@@ -190,7 +190,7 @@ read_pkg_list() {
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 has_pkg() { pacman -Qq "$1" >/dev/null 2>&1; }
-dmi() { cat "/sys/class/dmi/id/$1" 2>/dev/null || true; }
+dmi() { cat "${HW_ROOT:-}/sys/class/dmi/id/$1" 2>/dev/null || true; }
 
 banner() {
   local version

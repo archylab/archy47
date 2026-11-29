@@ -26,3 +26,4 @@ config/hypr/user/local.lua
 *.pre-archy47
 __pycache__/
 *.pyc
+prebuilt/

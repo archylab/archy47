@@ -7,7 +7,7 @@ install_archpilot() {
   local hw="$NAME" gpus
   gpus=$(gpu_summary)
   [[ $PROFILE = generic ]] && hw="$(dmi sys_vendor) $(dmi product_name)"
-  ((${#NVIDIA_GPUS[@]})) && ((${#INTEL_GPUS[@]} + ${#AMD_GPUS[@]})) \
+  [[ $NVIDIA_DRIVER = open ]] && ((${#INTEL_GPUS[@]} + ${#AMD_GPUS[@]})) \
     && gpus+=" hybrid; use prime-run to start an app on the NVIDIA GPU"
   printf '%s (GPU: %s)\n' "$hw" "$gpus" | write_root_file /etc/archy47/hardware
 

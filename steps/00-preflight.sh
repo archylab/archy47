@@ -39,13 +39,25 @@ preflight() {
     done
     ! verbose && spin_start "$(title_fmt "$STEP_TITLE")"
   fi
+  OFFLINE=0
   if ((online == 0)); then
-    if [[ $DRY_RUN = 1 ]]; then warn "no internet (fine for a dry run)"; else die "no internet connection"; fi
+    if [[ $DRY_RUN = 1 ]]; then
+      warn "no internet (fine for a dry run)"
+    elif [[ -f $ARCHY47_ROOT/prebuilt/from-usb ]]; then
+      # Installed from the Archy47 USB image: the system is already on the disk. Finish
+      # what can be done offline; run the installer again once online for the rest.
+      OFFLINE=1
+      warn "no internet: finishing offline. Extras and AI tools need a connection;"
+      warn "run ~/.local/share/archy47/install.sh again once you're online."
+    else
+      die "no internet connection"
+    fi
   fi
+  export OFFLINE
 
   if [[ -d /sys/firmware/efi ]]; then BOOT_MODE=uefi; else BOOT_MODE=bios; fi
   # The loader that booted us reports itself in an EFI variable (readable without root).
-  if grep -q 'Product: systemd-boot' <<<"$(bootctl status 2>/dev/null)"; then
+  if grep -q 'Product: systemd-boot' <<<"$(bootctl status 2>/dev/null || true)"; then
     BOOTLOADER=systemd-boot
   elif [[ -f /etc/default/grub ]] && has_cmd grub-mkconfig; then
     BOOTLOADER=grub

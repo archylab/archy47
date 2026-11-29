@@ -18,21 +18,28 @@ collect_packages() {
   for list in base desktop; do mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list "$list"); done
   ((${#INTEL_GPUS[@]}))  && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-intel)
   ((${#AMD_GPUS[@]}))    && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-amd)
-  ((${#NVIDIA_GPUS[@]})) && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-nvidia)
+  case $NVIDIA_DRIVER in
+    open)    mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-nvidia) ;;
+    legacy|nouveau) mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-nouveau) ;;
+  esac
   ((${#OTHER_GPUS[@]}))  && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list gpu-generic)
   [[ $WITH_AI = 1 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps)
   [[ $WITH_AI = 0 ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list apps | grep -vx openai-codex)
   local x
   for x in $EXTRAS; do mapfile -t -O "${#PKGS[@]}" PKGS < <(read_pkg_list "extras-$x"); done
 
-  case $(grep -m1 '^vendor_id' /proc/cpuinfo | awk '{print $3}') in
+  hw_scan
+  case $HW_CPU_VENDOR in
     GenuineIntel) PKGS+=(intel-ucode) ;;
     AuthenticAMD) PKGS+=(amd-ucode) ;;
   esac
+  mapfile -t -O "${#PKGS[@]}" PKGS < <(hardware_packages)
 
   local extra=$ARCHY47_ROOT/hardware/$PROFILE/packages.txt
   [[ -f $extra ]] && mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$extra")
 
+  # 32-bit graphics libraries are only for Steam and other 32-bit games.
+  has_extra gaming || mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | grep -v '^lib32-')
   mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk '!seen[$0]++')
 }
 
@@ -54,17 +61,29 @@ install_packages() {
   [[ " ${PKGS[*]} " == *" lib32-"* ]] && enable_multilib
 
   # Drop names the repos don't have, with a warning, rather than failing the whole install.
+  # A system fresh from the USB image has no sync databases yet; then nothing can be
+  # checked, so everything goes to pacman -Syu, which syncs first.
   local available missing=() keep=() p
-  available=$(pacman -Slq 2>/dev/null | sort -u)
-  for p in "${PKGS[@]}"; do
-    if grep -qxF "$p" <<<"$available"; then keep+=("$p"); else missing+=("$p"); fi
-  done
+  available=$( { pacman -Slq; pacman -Qq; } 2>/dev/null | sort -u)
+  if [[ -z $(pacman -Slq core 2>/dev/null | head -1) && ${OFFLINE:-0} != 1 ]]; then
+    keep=("${PKGS[@]}")
+  else
+    for p in "${PKGS[@]}"; do
+      if grep -qxF "$p" <<<"$available"; then keep+=("$p"); else missing+=("$p"); fi
+    done
+  fi
   ((${#missing[@]})) && warn "not in your repos, skipped: ${missing[*]}"
 
   local new=()
   for p in "${keep[@]}"; do has_pkg "$p" || new+=("$p"); done
   info "${#keep[@]} packages, ${#new[@]} not installed yet"
   ((${#new[@]})) && info "new: ${new[*]}"
+
+  if [[ ${OFFLINE:-0} = 1 ]]; then
+    ((${#new[@]})) && warn "offline, not installed yet: ${new[*]}"
+    ok "offline: $((${#keep[@]} - ${#new[@]})) of ${#keep[@]} already on the disk"
+    return 0
+  fi
 
   # -Syu, never -Sy alone: Arch doesn't support partial upgrades.
   if verbose; then
