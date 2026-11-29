@@ -3,7 +3,7 @@
 <h1 align="center">Archy47</h1>
 <p align="center"><b>The agentic Arch Linux.</b></p>
 
-<p align="center"><img src="docs/screenshots/desktop.png" alt="The Archy47 desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
+<p align="center"><img src="docs/screenshots/desktop.png" alt="The Archy47 desktop: a flat black bar on the top edge, and clock, weather, calendar and agent-limit widgets over the black-and-red Archy47 wallpaper" width="860"></p>
 
 Archy47 is Arch Linux built around AI agents. Your assistants live one key away on the
 agent surface (Super+A), know where everything on the system is, and can change it for
@@ -29,7 +29,7 @@ line, sharp 2 px corners on panels and windows alike, Inter type with JetBrains 
 the figures, a flat bar along the top edge, and quick motion with no shadows. Everything
 follows one accent colour, so `archy47-theme ocean` turns every red line blue.
 
-<p align="center"><img src="docs/screenshots/windows.png" alt="Three glass Ghostty terminals tiled by Hyprland: code, fastfetch and btop" width="860"></p>
+<p align="center"><img src="docs/screenshots/windows.png" alt="Two Ghostty terminals tiled by Hyprland: fastfetch and btop" width="860"></p>
 
 <table>
   <tr>
