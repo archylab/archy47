@@ -1,4 +1,4 @@
-// Archy47: shortcut hints along the bottom edge while the agent surface (Super + A,
+// Archy47: shortcut hints along the bottom edge while the agent surface (Super + C,
 // Hyprland's special:agent workspace) is open on that screen. The surface's bottom
 // gap (config/hypr/user/rules.lua) leaves room for it.
 import QtQuick
@@ -31,7 +31,7 @@ Variants {
         color: "transparent"
 
         readonly property var hints: [
-            { keys: ["Super", "A"], label: "Hide" },
+            { keys: ["Super", "C"], label: "Hide" },
             { keys: ["Super", "Shift", "+"], label: "Add agent" },
             { keys: ["Super", "Alt", "A"], label: "Shuffle" },
             { keys: ["Super", "←→"], label: "Focus" },

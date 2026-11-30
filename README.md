@@ -6,7 +6,7 @@
 <p align="center"><img src="docs/screenshots/desktop.png" alt="The Archy47 desktop: a flat black bar on the top edge, and clock, weather, calendar and agent-limit widgets over the black-and-red Archy47 wallpaper" width="860"></p>
 
 Archy47 is Arch Linux built around AI agents. Your assistants live one key away on the
-agent surface (Super+A), know where everything on the system is, and can change it for
+agent surface (Super+C), know where everything on the system is, and can change it for
 you, with every root change behind a password prompt you approve. Around them: a quiet,
 precise desktop (Hyprland and DankMaterialShell) in black and signal red.
 

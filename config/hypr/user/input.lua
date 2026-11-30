@@ -8,7 +8,7 @@ hl.config({
   },
 })
 
--- Touchpad: 3-finger swipe left/right. With the agent surface open (Super + A) it moves
+-- Touchpad: 3-finger swipe left/right. With the agent surface open (Super + C) it moves
 -- between the agents, and the workspace behind stays put; otherwise it switches
 -- workspace. Decided once per swipe, when the fingers start moving. Fingers left goes
 -- to the next workspace or agent, right to the previous one.

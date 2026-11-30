@@ -1,4 +1,4 @@
-// Archy47: the agent surface's left sidebar, shown while the surface (Super + A,
+// Archy47: the agent surface's left sidebar, shown while the surface (Super + C,
 // Hyprland's special:agent workspace) is open on that screen. Lists the agent spaces
 // (`archy47-agent spaces`); click one to switch to it, + to make a new one, × to remove
 // one (a second click confirms when it has agents, which are closed). The surface's left gap (config/hypr/user/rules.lua) leaves room for it.

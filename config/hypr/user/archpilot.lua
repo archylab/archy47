@@ -1,4 +1,4 @@
--- archpilot (Super + P) on a surface of its own, like the agent surface (Super + A):
+-- archpilot (Super + P) on a surface of its own, like the agent surface (Super + C):
 -- it slides up over the dimmed desktop, and Super + P again slides it away. The window
 -- lives on special:archpilot; a new one opens there, and one found anywhere else (say,
 -- the scratchpad) is brought there by the next Super + P.

@@ -8,7 +8,7 @@ hl.window_rule({
   no_focus = true,
 })
 
--- Agent surface (Super + A): a full-height area for AI agents over a dimmed desktop.
+-- Agent surface (Super + C): a full-height area for AI agents over a dimmed desktop.
 -- Each agent is a tiled window on special:agent, so several sit side by side
 -- (Super + Shift + + adds one). Agents belong to spaces (the sidebar on the left, see
 -- archy47-agent): the current space's agents are on special:agent, the others wait

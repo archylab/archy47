@@ -232,7 +232,7 @@ patch("Services/DesktopWidgetRegistry.qml",
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n',
       '            component: "qs.Modules.BuiltinDesktopPlugins.DesktopClockWidget",\n            lockOnly: true,\n')
 
-# Shortcut hints and the spaces sidebar shown while the agent surface (Super + A) is open
+# Shortcut hints and the spaces sidebar shown while the agent surface (Super + C) is open
 # (shell/overlay/Modules/Archy47AgentHints.qml, Archy47AgentSpaces.qml).
 patch("DMSShell.qml", "    DesktopWidgetLayer {}\n",
       "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n\n    Archy47AgentSpaces {}\n\n"
