@@ -6,6 +6,11 @@
 --   desktop, 1, 2, 3, ...   (only workspaces that exist; no wrapping at either end)
 -- Super + D or the Home button in the bar (left of the workspaces) goes to the desktop,
 -- and back again. An app opened on the desktop gets a new workspace of its own.
+--
+-- The row has no gaps: Super + 1..9 go to the 1st..9th workspace that exists (the bar's
+-- 1st..9th pill), whatever Hyprland numbers them, and past the last one to a new
+-- workspace at the end. Empty workspaces disappear when you leave them (Hyprland), so
+-- the rest close up; windows are never shuffled between workspaces to renumber them.
 local M = {}
 
 M.NAME = "desktop"
@@ -26,13 +31,33 @@ local function numbered(monitor)
   return ids
 end
 
+-- A workspace number no workspace has yet, after every existing one (on any monitor),
+-- so a new workspace always joins the end of the row.
+function M.new_id()
+  local top = 0
+  for _, ws in ipairs(hl.get_workspaces() or {}) do
+    if not ws.special and ws.id and ws.id > top then top = ws.id end
+  end
+  return top + 1
+end
+
+-- The n-th workspace in the row on the active monitor, or a new one at the end.
+function M.nth(n)
+  local mon = hl.get_active_monitor()
+  local ids = numbered(mon and mon.name)
+  return ids[n] or M.new_id()
+end
+
+function M.go(n) hl.dispatch(hl.dsp.focus({ workspace = M.nth(n) })) end
+function M.send(n) hl.dispatch(hl.dsp.window.move({ workspace = M.nth(n) })) end
+
 -- The workspace `delta` steps along the row from the current one, or nil at an end.
 function M.target(delta)
   local mon = hl.get_active_monitor()
   local cur = hl.get_active_workspace()
   local ids = numbered(mon and mon.name)
   if M.is_desktop(cur) or not cur then
-    if delta > 0 then return ids[1] or 1 end
+    if delta > 0 then return ids[1] or M.new_id() end
     return nil
   end
   local i
@@ -60,10 +85,10 @@ function M.toggle_desktop()
 end
 
 -- Where a window that must not stay on the current workspace should go: the current
--- one, or a fresh workspace when that is the desktop.
+-- one, or a fresh workspace at the end of the row when that is the desktop.
 function M.home_for_windows(ws)
   if not ws then return nil end
-  if M.is_desktop(ws) then return "empty" end
+  if M.is_desktop(ws) then return M.new_id() end
   return ws.id
 end
 
@@ -71,7 +96,7 @@ end
 if hl.on then
   hl.on("window.open", function(w)
     if not w or not M.is_desktop(w.workspace) then return end
-    hl.dispatch(hl.dsp.window.move({ workspace = "empty", window = "address:" .. w.address }))
+    hl.dispatch(hl.dsp.window.move({ workspace = M.new_id(), window = "address:" .. w.address }))
   end)
 end
 

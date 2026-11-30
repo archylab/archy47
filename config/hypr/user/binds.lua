@@ -64,14 +64,16 @@ bind(M("CTRL + up"),    hl.dsp.window.resize({ x = 0, y = -step, relative = true
 bind(M("CTRL + down"),  hl.dsp.window.resize({ x = 0, y = step,  relative = true }), "Grow height",   { repeating = true })
 
 -- Workspaces ----------------------------------------------------------------
+-- Super + N: the N-th workspace in the row (the bar's N-th pill), never a gap; past the
+-- last, a new one at the end (user/workspaces.lua).
+local ws = require("user.workspaces")
 for i = 1, 10 do
   local key = tostring(i % 10)
-  bind(M(key),             hl.dsp.focus({ workspace = i }),       "Workspace " .. i)
-  bind(M("SHIFT + " .. key), hl.dsp.window.move({ workspace = i }), "Move window to workspace " .. i)
+  bind(M(key),               function() ws.go(i) end,   "Workspace " .. i .. " (the " .. i .. ". in the row)")
+  bind(M("SHIFT + " .. key), function() ws.send(i) end, "Move window to workspace " .. i)
 end
 -- Super + Up/Down: step along desktop, 1, 2, 3... (user/workspaces.lua). Stops at the
 -- ends instead of wrapping; repeats while held. The pointer never moves (overrides.lua).
-local ws = require("user.workspaces")
 bind(M("down"), function() ws.step(1) end,  "Next workspace",     { repeating = true })
 bind(M("up"),   function() ws.step(-1) end, "Previous workspace (desktop at the far end)", { repeating = true })
 bind(M("D"),    ws.toggle_desktop,          "Show the desktop (again: back)")

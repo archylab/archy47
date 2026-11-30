@@ -37,6 +37,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq lua5.4 >/dev/null
           lua5.4 tests/gestures.lua
+          lua5.4 tests/workspaces.lua
 
   secrets:
     runs-on: ubuntu-latest

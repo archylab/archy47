@@ -235,7 +235,21 @@ patch("Services/DesktopWidgetRegistry.qml",
 # Shortcut hints and the spaces sidebar shown while the agent surface (Super + A) is open
 # (shell/overlay/Modules/Archy47AgentHints.qml, Archy47AgentSpaces.qml).
 patch("DMSShell.qml", "    DesktopWidgetLayer {}\n",
-      "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n\n    Archy47AgentSpaces {}\n")
+      "    DesktopWidgetLayer {}\n\n    Archy47AgentHints {}\n\n    Archy47AgentSpaces {}\n\n"
+      "    Archy47EmptyWorkspaceHint {}\n")
+# Desktop widgets belong to Home (the "desktop" workspace, config/hypr/user/workspaces.lua):
+# elsewhere their surfaces unmap, so an empty workspace never passes for Home. The widget
+# itself stays loaded (no reload, no refetch) because only shownHere changes.
+patch("Modules/Plugins/DesktopPluginWrapper.qml", "    property bool widgetEnabled: true\n",
+      "    property bool widgetEnabled: true\n    property bool shownHere: true\n")
+patch("Modules/Plugins/DesktopPluginWrapper.qml",
+      "readonly property bool contentShowing: widgetEnabled && content.activeComponent",
+      "readonly property bool contentShowing: widgetEnabled && shownHere && content.activeComponent")
+patch("Modules/DesktopWidgetLayer.qml", "import Quickshell\n", "import Quickshell\nimport Quickshell.Hyprland\n")
+patch("Modules/DesktopWidgetLayer.qml", "                widgetEnabled: shouldBeVisible\n",
+      "                widgetEnabled: shouldBeVisible\n"
+      "                shownHere: !CompositorService.isHyprland\n"
+      "                    || Hyprland.monitorFor(screenDelegate.screen)?.activeWorkspace?.name === \"desktop\"\n")
 
 # Spotlight's built-in entries (Settings, Notepad, System Monitor, Color Picker, QR
 # Generator, Power, VPN, Clipboard) say "dms" under their name and wear the DMS logo.

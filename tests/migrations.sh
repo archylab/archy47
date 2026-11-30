@@ -229,6 +229,21 @@ if has_cmd desktop-file-validate; then
   expect "entry passes desktop-file-validate" "$(desktop-file-validate "$ARCHY47_ROOT/system/usr/local/share/applications/archy47-update.desktop" 2>&1)" ""
 fi
 
+echo "== 1796001789-bar-without-border"
+B=1796001789-bar-without-border
+DMS=$XDG_CONFIG_HOME/dms
+bars() { python3 -c "import json,sys; print(' '.join(str(b.get('borderEnabled')) for b in json.load(open(sys.argv[1]))['barConfigs']))" "$DMS/settings.json"; }
+mkdir -p "$DMS"
+printf '%s' '{"fontFamily":"Inter","barConfigs":[{"id":"default","borderEnabled":true,"borderColor":"primary","borderThickness":1,"borderOpacity":0.7},{"id":"mine","borderEnabled":true,"borderColor":"secondary","borderThickness":2,"borderOpacity":1}]}' > "$DMS/settings.json"
+run_migration "$B" >>"$TMP/out2" 2>&1
+expect "stock bar border removed, your own kept" "$MIGRATION_STATUS $(bars)" "0 False True"
+expect "other settings untouched" "$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['fontFamily'])" "$DMS/settings.json")" "Inter"
+run_migration "$B" >>"$TMP/out2" 2>&1
+expect "second run: no change" "$MIGRATION_STATUS $(bars)" "0 False True"
+rm -f "$DMS/settings.json"
+run_migration "$B" >>"$TMP/out2" 2>&1
+expect "no shell settings yet: nothing to do" "$MIGRATION_STATUS" 0
+
 echo
 if ((FAILS)); then echo "$FAILS of $COUNT failed"; exit 1; fi
 echo "all $COUNT passed"

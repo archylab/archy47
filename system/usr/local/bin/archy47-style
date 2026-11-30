@@ -195,7 +195,7 @@ AGENT = {
         "hyprlandLayoutGapsOutOverride": 8,
     },
     "bar": {
-        # A flat black strip on the top edge with one red hairline under it.
+        # A flat black strip on the top edge, no border around it.
         "attachToScreenEdge": True,
         "squareCorners": True,
         "gothCornersEnabled": False,
@@ -205,10 +205,7 @@ AGENT = {
         "widgetTransparency": 0,
         "widgetStyle": "flat",
         "widgetOutlineEnabled": False,
-        "borderEnabled": True,
-        "borderColor": "primary",
-        "borderOpacity": 0.7,
-        "borderThickness": 1,
+        "borderEnabled": False,
         "shadowIntensity": 0,
         "spacing": 8,
         "innerPadding": 2,
