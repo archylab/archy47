@@ -38,6 +38,7 @@ jobs:
           sudo apt-get install -y -qq lua5.4 >/dev/null
           lua5.4 tests/gestures.lua
           lua5.4 tests/workspaces.lua
+          lua5.4 tests/archpilot-surface.lua
 
   archpilot-web:
     runs-on: ubuntu-latest

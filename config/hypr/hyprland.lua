@@ -33,6 +33,7 @@ load("user.look")
 load("user.workspaces")
 load("user.input")
 load("user.rules")
+load("user.archpilot")
 load("user.binds")
 
 -- 2. DMS-managed fragments (missing files are fine). dms.binds is left out on

@@ -82,9 +82,10 @@ bind(M("SHIFT + S"), hl.dsp.window.move({ workspace = "special:magic" }), "Send 
 
 -- Agent surface: drop-down area for AI agents, one split per agent (archy47-agent;
 -- rules in user/rules.lua). Super + Q closes the focused agent, Super + G tabs them.
--- archpilot: Super + P (its installer also adds Super + Shift + A in user/local.lua).
+-- archpilot: Super + P slides it in and out, like the agent surface (user/archpilot.lua;
+-- its installer also adds Super + Shift + A in user/local.lua).
 bind(M("A"),             hl.dsp.exec_cmd("archy47-agent toggle"),  "Agents: show/hide the agent surface")
-bind(M("P"),             hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/archpilot"), "archpilot: change your setup by asking")
+bind(M("P"),             function() require("user.archpilot").toggle() end, "archpilot: show/hide (change your setup by asking)")
 bind(M("SHIFT + equal"), hl.dsp.exec_cmd("archy47-agent pick"),    "Agents: add an agent as a split (Super + Shift + +)")
 bind(M("ALT + A"),       hl.dsp.exec_cmd("archy47-agent shuffle"), "Agents: shuffle to the next agent (next tab when tabbed)")
 
