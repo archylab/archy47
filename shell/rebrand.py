@@ -72,10 +72,35 @@ patch("Modules/Settings/KeybindEditorDialog.qml", 'return "DMS";', 'return "Arch
 # 3. About page: Archy47 lockup and blurb. The donate button and GitHub link still go
 #    to the upstream project, and say so, since that's who they support.
 patch("Widgets/ReleaseHero.qml", 'brand: "dms"', 'brand: "archy47"')
+# The version: what this system runs, read live from /etc/os-release (archy47-update
+# rewrites it for a new release), so it never lags; the build's version until it loads.
+patch("Widgets/ReleaseHero.qml", "import QtQuick\n", "import QtQuick\nimport Quickshell.Io\n")
 patch("Widgets/ReleaseHero.qml",
       re.search(r'    accent: \{.*?\n    \}\n', (ui / "Widgets/ReleaseHero.qml").read_text(), re.S).group(0),
-      f'    accent: "{version}"\n')
-patch("Widgets/ReleaseHero.qml", "caption: ShellVersionService.shellCodename", 'caption: "Shell"')
+      '    id: hero\n'
+      f'    property string osVersion: ""\n'
+      f'    accent: osVersion !== "" ? osVersion : "{version}"\n'
+      '    FileView {\n'
+      '        id: osRelease\n'
+      '        path: "/etc/os-release"\n'
+      '        watchChanges: true\n'
+      '        printErrors: false\n'
+      '        onFileChanged: osRelease.reload()\n'
+      '        onLoaded: {\n'
+      '            const m = osRelease.text().match(/^VERSION="?([^"\\n]*)/m);\n'
+      '            hero.osVersion = m ? m[1] : "";\n'
+      '        }\n'
+      '    }\n')
+patch("Widgets/ReleaseHero.qml", "caption: ShellVersionService.shellCodename", 'caption: "Agentic Linux"')
+# Settings > Software updates: Archy47's own updates (overlay Archy47UpdateCard.qml,
+# archy47-update) instead of the shell's self-update card; Archy47 pins the shell.
+tab = (ui / "Modules/Settings/SoftwareUpdatesTab.qml").read_text()
+m = re.search(r'        SettingsCard \{\n            width: parent\.width\n            title: "Archy47 Shell"\n.*?'
+              r'(?=        SettingsCard \{\n            width: parent\.width\n            visible: SystemUpdateService\.sysupdateAvailable)',
+              tab, re.S)
+if not m:
+    sys.exit("rebrand: SoftwareUpdatesTab.qml: the shell update card not found (upstream changed?)")
+patch("Modules/Settings/SoftwareUpdatesTab.qml", m.group(0), "        Archy47UpdateCard {}\n\n")
 patch("Widgets/ReleaseHero.qml", 'symbol: "He"', 'symbol: "Pd"')
 patch("Widgets/ReleaseHero.qml", "atomicNumber: 2", "atomicNumber: 46")
 patch("Widgets/ReleaseHero.qml", 'atomicMass: "4.0026"', 'atomicMass: "106.42"')

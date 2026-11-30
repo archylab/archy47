@@ -164,7 +164,14 @@ archy47-update --dry-run   # what it would do; changes nothing
 ```
 
 Or open **Update** from the launcher (Super+Space): it runs the same command in a
-terminal, which stays open until you press a key.
+terminal, which stays open until you press a key. **Settings → Software updates** shows
+the version and commit this computer runs, whether Archy47 has moved on, and the same
+Update button.
+
+To stay in step without thinking about it, `archy47-update --auto on` (or *Update
+automatically* in Settings) runs it every hour: it pulls Archy47, applies its fixes,
+rebuilds the shell when that changed and follows new releases, and sends a
+notification when something changed. Packages (`pacman -Syu`) stay your call.
 
 Fixes reach existing installs as **migrations**: small scripts in `migrations/`, named
 `<unix time>-<what>.sh`, that change only what's needed (one line of a config, say) and

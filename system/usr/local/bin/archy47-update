@@ -10,21 +10,31 @@
 # Options:
 #   --no-pull      use the repo as it is
 #   --no-upgrade   skip pacman -Syu
+#   --status       print where this computer stands, as JSON (version, commit, how far
+#                  behind the repo, fixes to apply); changes nothing (Settings reads it)
+#   --auto on|off  update automatically: every hour, pull Archy47, apply its fixes and
+#                  follow new releases (a systemd user timer; packages are left to you)
 #
-# Root steps ask for your password: sudo in a terminal, a password dialog (pkexec)
-# otherwise. Output goes to ~/.cache/archy47/update-<date>.log.
+# It also rebuilds Archy47 Shell when the shell's sources changed. Root steps ask for
+# your password: sudo in a terminal, a password dialog (pkexec) otherwise. Output goes
+# to ~/.cache/archy47/update-<date>.log.
 set -Eeuo pipefail
 
-DRY_RUN=0 PULL=1 UPGRADE=1
+DRY_RUN=0 PULL=1 UPGRADE=1 STATUS=0 AUTO="" BACKGROUND=0
 usage() { sed -n '2,/^set -Eeuo/{/^set/d;s/^# \{0,1\}//;p}' "$0"; }
-for a in "$@"; do
-  case $a in
+while (($#)); do
+  case $1 in
     --dry-run)    DRY_RUN=1 ;;
     --no-pull)    PULL=0 ;;
     --no-upgrade) UPGRADE=0 ;;
+    --status)     STATUS=1 ;;
+    --auto)       AUTO=${2:-}; shift ;;
+    --auto=*)     AUTO=${1#*=} ;;
+    --background) BACKGROUND=1 ;;   # from the timer: say what changed in a notification
     -h|--help)    usage; exit 0 ;;
-    *)            echo "archy47-update: unknown option: $a (see --help)" >&2; exit 2 ;;
+    *)            echo "archy47-update: unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
+  shift
 done
 ((EUID != 0)) || { echo "archy47-update: run it as your normal user, not root" >&2; exit 1; }
 
@@ -46,6 +56,57 @@ ARCHY47_ROOT=$(find_repo) || {
   exit 1
 }
 export ARCHY47_ROOT DRY_RUN
+ARCHY47_URL=${ARCHY47_URL:-https://github.com/archylab/archy47}
+
+# ---- update automatically (a systemd user timer) ----------------------------------
+UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+auto_enabled() { systemctl --user is-enabled archy47-update.timer >/dev/null 2>&1; }
+set_auto() {
+  local exe=/usr/local/bin/archy47-update
+  [[ -x $exe ]] || exe=$(readlink -f "$0")
+  case $1 in
+    on)
+      mkdir -p "$UNITS"
+      printf '%s\n' "[Unit]" "Description=Keep Archy47 in step with its repo (archy47-update)" "" \
+        "[Service]" "Type=oneshot" "ExecStart=$exe --no-upgrade --background" > "$UNITS/archy47-update.service"
+      printf '%s\n' "[Unit]" "Description=Update Archy47 every hour" "" \
+        "[Timer]" "OnStartupSec=3min" "OnUnitActiveSec=1h" "" "[Install]" "WantedBy=timers.target" \
+        > "$UNITS/archy47-update.timer"
+      systemctl --user daemon-reload
+      systemctl --user enable --now archy47-update.timer >/dev/null 2>&1
+      echo "Archy47 now updates itself every hour (archy47-update --auto off to stop)." ;;
+    off)
+      systemctl --user disable --now archy47-update.timer >/dev/null 2>&1 || true
+      rm -f "$UNITS/archy47-update.service" "$UNITS/archy47-update.timer"
+      systemctl --user daemon-reload
+      echo "Archy47 no longer updates itself; run archy47-update (or Update in the launcher)." ;;
+    *) echo "archy47-update: --auto takes on or off" >&2; exit 2 ;;
+  esac
+}
+if [[ -n $AUTO ]]; then set_auto "$AUTO"; exit 0; fi
+
+# ---- where this computer stands, for Settings (no root, no changes) -----------------
+print_status() {
+  local r=$ARCHY47_ROOT version commit installed behind=-1 latest="" pending=0 auto=false needed=false
+  version=$(<"$r/VERSION")
+  commit=$(git -C "$r" rev-parse --short HEAD 2>/dev/null || echo none)
+  installed=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "${ARCHY47_OS_RELEASE:-/usr/share/archy47/os-release}" 2>/dev/null || true)
+  if [[ -d $r/.git ]] && timeout 20 git -C "$r" fetch -q 2>/dev/null \
+     && git -C "$r" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    behind=$(git -C "$r" rev-list --count "HEAD..@{u}")
+    latest=$(git -C "$r" show '@{u}:VERSION' 2>/dev/null || true)
+  fi
+  if [[ -f $r/lib/migrations.sh ]]; then
+    # shellcheck source=lib/migrations.sh
+    pending=$( (source "$r/lib/migrations.sh"; migration_pending | wc -l) 2>/dev/null || echo 0)
+  fi
+  auto_enabled && auto=true
+  { ((behind > 0 || pending > 0)) || [[ $installed != "$version" ]]; } && needed=true
+  printf '{"version":"%s","commit":"%s","system":"%s","latest":"%s","behind":%d,"pending":%d,"needed":%s,"auto":%s,"repo":"%s","notesUrl":"%s"}\n' \
+    "$version" "$commit" "$installed" "${latest:-$version}" "$behind" "$pending" "$needed" "$auto" "$r" \
+    "$ARCHY47_URL/releases/tag/v${latest:-$version}"
+}
+if ((STATUS)); then print_status; exit 0; fi
 
 ARCHY47_LOG=${XDG_CACHE_HOME:-$HOME/.cache}/archy47/update-$(date +%Y%m%d-%H%M%S).log
 # shellcheck source=lib/common.sh
@@ -219,7 +280,7 @@ run_migrations() {
 # Keep /usr/local/bin/archy47-update itself current (and install it on machines from
 # before it existed, when this ran from the repo).
 refresh_self() {
-  local src=$ARCHY47_ROOT/system/usr/local/bin/archy47-update dest=/usr/local/bin/archy47-update
+  local src=$ARCHY47_ROOT/system/usr/local/bin/archy47-update dest=${ARCHY47_SELF:-/usr/local/bin/archy47-update}
   [[ -f $src ]] || return 0
   same_file "$src" "$dest" && return 0
   if [[ $DRY_RUN = 1 ]]; then
@@ -228,6 +289,54 @@ refresh_self() {
   fi
   root_ready
   install_root_file system/usr/local/bin/archy47-update "$dest" 755 || warn "couldn't update $dest"
+}
+
+# Archy47 Shell, rebuilt when its sources change (the installer builds it once). On a
+# machine running from a checkout through tools/distro-dev, distro-dev keeps everything
+# linked to the repo instead: config, commands, launcher entries and the shell.
+distro_dev_active() {
+  [[ $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/distro-dev/active" 2>/dev/null) = archy47 \
+     && -x $ARCHY47_ROOT/tools/distro-dev ]]
+}
+
+shell_key() {
+  { cat "$ARCHY47_ROOT"/VERSION "$ARCHY47_ROOT"/shell/build.sh "$ARCHY47_ROOT"/shell/rebrand.py
+    find "$ARCHY47_ROOT"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } 2>/dev/null | sha256sum | cut -c1-64
+}
+
+refresh_shell() {
+  local dest=/usr/share/archy47/shell key tmp
+  if distro_dev_active; then
+    if [[ $DRY_RUN = 1 ]]; then
+      info "[dry-run] would run distro-dev sync archy47 (links, shell)"
+      return 0
+    fi
+    step "Links to the repo"
+    run "$ARCHY47_ROOT/tools/distro-dev" sync archy47 || warn "distro-dev sync failed; see $LOG"
+    ok "config, commands and shell follow ${ARCHY47_ROOT/#$HOME/\~}"
+    return 0
+  fi
+  [[ -d $dest && -x $ARCHY47_ROOT/shell/build.sh ]] || return 0
+  key=$(shell_key)
+  [[ $(cat "$STATE_DIR/shell.key" 2>/dev/null) = "$key" ]] && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would rebuild Archy47 Shell into $dest"
+    return 0
+  fi
+  step "Archy47 Shell"
+  tmp=$(mktemp -d)
+  if ! run "$ARCHY47_ROOT/shell/build.sh" "$tmp/shell"; then
+    rm -rf "$tmp"
+    warn "couldn't rebuild Archy47 Shell (see the log); keeping the one installed"
+    return 0
+  fi
+  root_ready
+  # shellcheck disable=SC2016  # expanded by the root shell
+  as_root sh -c 'rm -rf "$1" && cp -r "$2" "$1"' sh "$dest" "$tmp/shell"
+  rm -rf "$tmp"
+  echo "$key" > "$STATE_DIR/shell.key"
+  systemctl --user try-restart dms.service 2>/dev/null || true
+  ok "rebuilt and restarted"
 }
 
 # A new release: /etc/os-release gets its version (one root step, only when it changed).
@@ -252,6 +361,12 @@ main() {
     [[ $DRY_RUN = 1 ]] && printf '  %sDry run: shows every step, changes nothing.%s\n' "$C_DIM" "$C_OFF"
   fi
   INCOMING=0 NEW_MIGRATIONS=""
+  local start_commit
+  start_commit=${ARCHY47_UPDATE_FROM:-$(git -C "$ARCHY47_ROOT" rev-parse --short HEAD 2>/dev/null || true)}
+  # Old logs go: an hourly automatic update would otherwise keep one per run forever.
+  if [[ $DRY_RUN = 0 ]]; then
+    find "$LOG_DIR" -maxdepth 1 -name 'update-*.log' -mtime +14 -delete 2>/dev/null || true
+  fi
   if ((PULL)); then
     pull_repo
     # Carry on with the updater and migrations from the repo just pulled.
@@ -260,14 +375,21 @@ main() {
       spin_stop
       local args=(--no-pull)
       ((UPGRADE)) || args+=(--no-upgrade)
-      ARCHY47_DIR=$ARCHY47_ROOT ARCHY47_UPDATE_CONTINUED=1 exec "$next" "${args[@]}"
+      ((BACKGROUND)) && args+=(--background)
+      ARCHY47_DIR=$ARCHY47_ROOT ARCHY47_UPDATE_CONTINUED=1 ARCHY47_UPDATE_FROM=$start_commit exec "$next" "${args[@]}"
     fi
   fi
   ((UPGRADE)) && upgrade_system
   run_migrations
+  refresh_shell
   refresh_version
   refresh_self
   [[ $STEP_OPEN = 1 ]] && ok ""
+  # From the timer: a notification when this computer moved on, else nothing.
+  if ((BACKGROUND)) && [[ $DRY_RUN = 0 ]] && has_cmd notify-send \
+     && [[ $(git -C "$ARCHY47_ROOT" rev-parse --short HEAD 2>/dev/null) != "$start_commit" ]]; then
+    notify-send -a Archy47 -i system-software-update "Archy47 updated" "Now $(describe)." || true
+  fi
   if [[ $DRY_RUN = 1 ]]; then
     printf '\n  Dry run finished. Nothing was changed.\n\n'
   else

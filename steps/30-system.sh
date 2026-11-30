@@ -97,8 +97,14 @@ install_system() {
       info "Archy47 Shell built"
     else
       warn "couldn't build Archy47 Shell (see the log); the shell will use DMS's own UI"
+      key=""
     fi
     rm -rf "$shell_tmp"
+    # archy47-update rebuilds the shell when this changes.
+    if [[ -n $key ]]; then
+      mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/archy47"
+      echo "$key" > "${XDG_STATE_HOME:-$HOME/.local/state}/archy47/shell.key"
+    fi
   fi
   for f in archy47-screenshot archy47-record archy47-theme archy47-session archy47-shell archy47-style \
            archy47-agent archy47-agent-usage archy47-agent-statusline archy47-widgets archy47-update; do

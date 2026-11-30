@@ -25,7 +25,7 @@ case " \$* " in *" /usr/"*|*" /etc/"*) exit 0 ;; esac
 exec "\$@"
 EOF
 chmod +x "$TMP/bin/fake-sudo"
-export ARCHY47_SUDO=$TMP/bin/fake-sudo ARCHY47_OS_RELEASE=$TMP/os-release
+export ARCHY47_SUDO=$TMP/bin/fake-sudo ARCHY47_OS_RELEASE=$TMP/os-release ARCHY47_SELF=$TMP/usr-local-bin/archy47-update
 VERSION=$(<"$ARCHY47_ROOT/VERSION")
 
 FAILS=0 COUNT=0
@@ -69,7 +69,7 @@ expect "update exits 0" "$st" 0
 expect "ran once each, oldest first" "$(flat < "$RAN")" "early a b c"
 expect "user ones recorded per user" "$(ls "$MIGRATION_STATE" | flat)" "1700000100-a 1700000300-c 900000000-early"
 expect "system one recorded per machine" "$(ls "$MIGRATION_SYSTEM_STATE")" "1700000200-b"
-expect "installs itself to /usr/local/bin" "$(grep -c 'install -Dm755 .*/usr/local/bin/archy47-update' "$TMP/root.log")" 1
+expect "installs itself to /usr/local/bin" "$(grep -c "install -Dm755 .* $TMP/usr-local-bin/archy47-update" "$TMP/root.log")" 1
 expect "os-release gets the version" "$(grep -c "^VERSION=\"$VERSION\"$" "$ARCHY47_OS_RELEASE") $(grep -cx /usr/local/lib/archy47/apply-os-release "$TMP/root.log")" "1 1"
 expect "says the version and commit" "$(grep -cE "Archy47 v$VERSION \(([0-9a-f]{7,}|no git history)\) is up to date" "$TMP/out")" 1
 : > "$TMP/root.log"
@@ -83,6 +83,30 @@ update --dry-run
 expect "--dry-run: would set the new version" "$(grep -c "would set os-release to Archy47 $VERSION (now: 0.0.1)" "$TMP/out")" 1
 update
 expect "new version: os-release updated" "$(grep -c "^VERSION=\"$VERSION\"$" "$ARCHY47_OS_RELEASE")" 1
+
+echo "== --status and --auto"
+# A fake systemctl: records calls; a timer counts as enabled while its unit file exists.
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\ncase "$*" in *is-enabled*) [ -f "%s/systemd/user/archy47-update.timer" ] ;; esac\n' \
+  "$TMP" "$XDG_CONFIG_HOME" > "$TMP/bin/systemctl"
+chmod +x "$TMP/bin/systemctl"
+upd() { PATH=$TMP/bin:$PATH "$ARCHY47_ROOT/system/usr/local/bin/archy47-update" "$@" </dev/null; }
+field() { python3 -c "import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])" "$1" "$2"; }
+json=$(upd --status)
+expect "--status is JSON with the repo's version" "$(field "$json" version)" "$VERSION"
+expect "--status: pending fixes counted" "$(field "$json" pending)" "$(migration_pending | wc -l)"
+sed -i 's/^VERSION=.*/VERSION="0.0.1"/' "$ARCHY47_OS_RELEASE"
+json=$(upd --status)
+expect "--status: an old os-release means an update is needed" "$(field "$json" system) $(field "$json" needed)" "0.0.1 True"
+expect "--status: not automatic yet" "$(field "$json" auto)" "False"
+upd --auto on >/dev/null
+expect "--auto on: an hourly timer, enabled" \
+  "$(grep -c '^OnUnitActiveSec=1h$' "$XDG_CONFIG_HOME/systemd/user/archy47-update.timer") $(grep -c 'enable --now archy47-update.timer' "$TMP/systemctl.log")" "1 1"
+expect "--auto on: runs the updater without pacman, quietly" \
+  "$(grep -c -- '--no-upgrade --background$' "$XDG_CONFIG_HOME/systemd/user/archy47-update.service")" 1
+expect "--status: automatic now" "$(field "$(upd --status)" auto)" "True"
+upd --auto off >/dev/null
+expect "--auto off: timer gone" "$([[ -e $XDG_CONFIG_HOME/systemd/user/archy47-update.timer ]] && echo left || echo gone) $(field "$(upd --status)" auto)" "gone False"
+sed -i "s/^VERSION=.*/VERSION=\"$VERSION\"/" "$ARCHY47_OS_RELEASE"
 
 echo "== one update at a time"
 LOCK=$XDG_STATE_HOME/archy47/update.pid

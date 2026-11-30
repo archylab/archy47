@@ -13,6 +13,11 @@
 #                                and boot splash (initramfs rebuilt in the background)
 #   distro-dev shell <name>      rebuild that distro's shell (after editing shell/rebrand.py
 #                                or the pinned DMS version; overlay QML edits need no rebuild)
+#   distro-dev sync [name]       bring the active distro back in line with its repo after a
+#                                pull: link new config and overlay files, link new
+#                                commands and launcher entries (password prompt, only
+#                                then), rebuild the shell when its sources changed.
+#                                archy47-update runs this.
 #   distro-dev reload            reload Hyprland and restart the shell
 #   distro-dev off               stop: restore your own ~/.config files and the installed shell
 #
@@ -334,6 +339,31 @@ EOF
   echo "Now on $(title_of "$n"). Switch back: distro-dev use $(other_of "$n")"
 }
 
+sync() {
+  local n=${1:-$(active)} r f dst missing=0 key
+  [[ $n != none && $n = "$(active)" ]] || die "sync: $n isn't the distro in use (distro-dev use $n)"
+  r=$(repo_of "$n")
+  link_config "$n"
+  [[ -n $backup_dir ]] && say "replaced files kept in ${backup_dir/#$HOME/\~}"
+  link_overlay "$n"
+  for f in "$r"/system/usr/local/bin/"$n"-* "$r"/system/usr/local/share/applications/"$n"-*.desktop; do
+    [[ -e $f ]] || continue
+    case $f in *.desktop) dst=/usr/local/share/applications/${f##*/} ;; *) dst=/usr/local/bin/${f##*/} ;; esac
+    [[ $(readlink "$dst" 2>/dev/null) = "$f" ]] || { say "new in the repo: $dst"; missing=1; }
+  done
+  ((missing)) && setup "$n"
+  # The overlay is linked, so only the build's own inputs call for a rebuild.
+  key=$(cat "$r/VERSION" "$r/shell/build.sh" "$r/shell/rebrand.py" 2>/dev/null | sha256sum | cut -c1-64)
+  mkdir -p "$STATE"
+  if [[ $(cat "$STATE/shell-key-$n" 2>/dev/null) != "$key" || ! -f $(shell_dir "$n")/shell.qml ]]; then
+    build_shell "$n"
+    echo "$key" >"$STATE/shell-key-$n"
+    restart_shell
+  fi
+  if [[ -x $CONF/hypr/check.sh ]]; then "$CONF/hypr/check.sh" --reload >/dev/null || say "Hyprland config has errors: hyprctl configerrors"; fi
+  say "$(title_of "$n") is in line with ${r/#$HOME/\~}"
+}
+
 off() {
   local f
   echo "Leaving dev mode..."
@@ -378,6 +408,7 @@ case ${1:-status} in
   archy47|predarch) use "$1" ;;
   shell) shift; [[ -n ${1:-} ]] || die "usage: distro-dev shell <name>"; build_shell "$1"
          [[ $(active) = "$1" ]] && restart_shell ;;
+  sync) shift; sync "${1:-}" ;;
   reload) restart_shell; "$CONF/hypr/check.sh" --reload ;;
   off) off ;;
   -h|--help|help) sed -n '2,/^set -euo/{/^set/d;s/^# \{0,1\}//;p}' "$0" ;;
