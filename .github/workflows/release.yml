@@ -24,6 +24,7 @@ jobs:
           tests/hardware.sh
           tests/migrations.sh
           lua5.4 tests/gestures.lua
+          tests/archpilot-web.py
       - name: publish the release
         env:
           GH_TOKEN: ${{ github.token }}
