@@ -10,7 +10,14 @@ DEST_HOME="${1:-$HOME}"
 
 app="$DEST_HOME/.local/share/archpilot"
 mkdir -p "$app" "$DEST_HOME/.local/bin" "$DEST_HOME/.local/share/applications"
-install -m 644 "$SRC/archpilot.py" "$SRC/tui.py" "$SRC/ui.html" "$SRC/README.md" "$app/"
+install -m 644 "$SRC/archpilot.py" "$SRC/tui.py" "$SRC/README.md" "$app/"
+# The web app, prebuilt from web/ (no Node needed here). Replace it whole, so old bundles go.
+[ -f "$SRC/ui/index.html" ] || { echo "archpilot/ui is missing: run npm run build in archpilot/web" >&2; exit 1; }
+rm -rf "$app/ui.new" "$app/ui.html"
+cp -r "$SRC/ui" "$app/ui.new"
+if [ -d "$app/ui" ] && [ ! -L "$app/ui" ]; then rm -rf "$app/ui"; fi
+rm -f "$app/ui"
+mv "$app/ui.new" "$app/ui"
 install -Dm 644 "$SRC/archpilot.svg" "$DEST_HOME/.local/share/icons/hicolor/scalable/apps/archpilot.svg"
 
 cat > "$DEST_HOME/.local/bin/archpilot" <<'EOF'

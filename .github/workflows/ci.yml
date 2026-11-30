@@ -39,6 +39,25 @@ jobs:
           lua5.4 tests/gestures.lua
           lua5.4 tests/workspaces.lua
 
+  archpilot-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: archpilot/web/package-lock.json
+      - name: typecheck and build the web app
+        working-directory: archpilot/web
+        run: npm ci && npm run build
+      - name: the committed build (archpilot/ui) matches the source
+        run: |
+          git status --porcelain archpilot/ui
+          test -z "$(git status --porcelain archpilot/ui)" || { echo "archpilot/ui is stale: run npm run build in archpilot/web and commit it"; exit 1; }
+      - name: server, a turn, and the app in headless Chrome
+        run: tests/archpilot-web.py
+
   secrets:
     runs-on: ubuntu-latest
     steps:

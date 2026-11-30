@@ -345,7 +345,7 @@ refresh_archpilot() {
   local app=$HOME/.local/share/archpilot f stale=0
   distro_dev_active && return 0   # linked to the repo by distro-dev sync
   [[ -d $app && -x $ARCHY47_ROOT/archpilot/install.sh ]] || return 0
-  for f in archpilot.py tui.py ui.html README.md; do
+  for f in archpilot.py tui.py README.md ui/index.html; do
     same_file "$ARCHY47_ROOT/archpilot/$f" "$app/$f" || stale=1
   done
   ((stale)) || return 0

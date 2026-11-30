@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Defaults: Archy47's dark crimson. The desktop's own colours (archy47-theme, via
+   DankMaterialShell) replace these at runtime; see src/lib/theme.ts. */
+:root {
+  --background: #141213;
+  --foreground: #ece0e0;
+  --card: #1d1a1b;
+  --popover: #282324;
+  --primary: #ffb3b6;
+  --primary-foreground: #561d22;
+  --primary-soft: #733337;
+  --primary-soft-foreground: #ffdadb;
+  --muted: #221e1f;
+  --muted-foreground: #d7c1c2;
+  --accent: #332d2e;
+  --border: #524344;
+  --faint: #a08c8d;
+  --destructive: #ffb4ab;
+  --success: #9bd49b;
+  --warning: #f2c46d;
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-foreground: var(--primary-soft-foreground);
+  --color-secondary: var(--accent);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-faint: var(--faint);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, "Cascadia Code", monospace;
+  --animate-shimmer: shimmer 2.2s linear infinite;
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection { background: color-mix(in oklab, var(--primary) 35%, transparent); }
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent; }
+}
+
+.shimmer-text {
+  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--foreground) 45%, var(--muted-foreground) 90%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: var(--animate-shimmer);
+}
+
+/* Assistant replies */
+.prose-chat { line-height: 1.65; overflow-wrap: anywhere; }
+.prose-chat > * + * { margin-top: 0.7em; }
+.prose-chat h1, .prose-chat h2, .prose-chat h3, .prose-chat h4 { font-weight: 600; line-height: 1.3; margin-top: 1.1em; }
+.prose-chat h1 { font-size: 1.25em; }
+.prose-chat h2 { font-size: 1.12em; }
+.prose-chat h3, .prose-chat h4 { font-size: 1em; }
+.prose-chat ul { list-style: disc; padding-left: 1.3em; }
+.prose-chat ol { list-style: decimal; padding-left: 1.4em; }
+.prose-chat li + li { margin-top: 0.25em; }
+.prose-chat li::marker { color: var(--faint); }
+.prose-chat a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.prose-chat strong { font-weight: 600; color: var(--foreground); }
+.prose-chat :not(pre) > code {
+  font-family: var(--font-mono); font-size: 0.86em; padding: 0.1em 0.38em; border-radius: 6px;
+  background: var(--accent); color: var(--primary-soft-foreground);
+}
+.prose-chat blockquote { border-left: 3px solid var(--border); padding-left: 0.9em; color: var(--muted-foreground); }
+.prose-chat table { border-collapse: collapse; font-size: 0.92em; display: block; overflow-x: auto; }
+.prose-chat th, .prose-chat td { border: 1px solid var(--border); padding: 0.35em 0.7em; text-align: left; }
+.prose-chat th { background: var(--muted); font-weight: 600; }
+.prose-chat hr { border-color: var(--border); }

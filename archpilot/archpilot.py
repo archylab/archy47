@@ -11,8 +11,8 @@ Safety model
     checked for config errors.
 
 Usage
-  archpilot               start the server if needed and open archpilot (a terminal app in
-                          its own window; set "open_with": "app" for the browser window)
+  archpilot               start the server if needed and open archpilot in its own app
+                          window (set "open_with": "tui" for the terminal app instead)
   archpilot tui           run the terminal app here, in this terminal
   archpilot serve         run the server in the foreground
   archpilot history       list recent turns and what they changed
@@ -48,15 +48,22 @@ CONV_DIR = STATE_DIR / "conversations"
 TURN_DIR = STATE_DIR / "turns"
 SNAP_GIT = STATE_DIR / "snapshots.git"
 PORT_DEFAULT = 47800
+UI_DIR = APP_DIR / "ui"   # the web app, built from web/ (npm run build); committed
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+               ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png"}
+# The page runs only its own bundle (plus the inline boot state) and talks only to this server.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 # ---------------------------------------------------------------- config
 
 DEFAULT_CONFIG = {
     "port": PORT_DEFAULT,
-    # How to show the UI: "tui" = the terminal app in its own window of `terminal`
-    # (app_id archy47.archpilot); "app" = the web UI in a plain browser window (Chrome app
-    # mode, or a chrome-less Firefox window); "xdg-open"; or a shell command with {url}.
-    "open_with": "tui",
+    # How to show the UI: "app" = the web app (ui/, built from web/) in a plain browser
+    # window (Chrome app mode, or a chrome-less Firefox window); "tui" = the terminal app in
+    # its own window of `terminal` (app_id archy47.archpilot); "xdg-open"; or a shell
+    # command with {url}.
+    "open_with": "app",
     "terminal": "ghostty",
     # "system": assistants may change the whole system; anything that needs root goes
     # through pkexec, so you approve it in a password dialog. Packages and /etc are
@@ -1014,12 +1021,25 @@ def make_handler(cfg, store, runner, token):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            if not any(k == "Cache-Control" for k, _ in headers):
+                self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
             for k, v in headers:
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
+
+        def _asset(self, name):
+            # Built files only: flat, hashed names (index-ab12.js), never a path.
+            if not name or "/" in name or name.startswith(".") or "\\" in name:
+                return self._send(404, {"error": "not found"})
+            f = UI_DIR / "assets" / name
+            ctype = ASSET_TYPES.get(f.suffix)
+            if not ctype or not f.is_file():
+                return self._send(404, {"error": "not found"})
+            # The name changes with the content, so a cached copy never goes stale.
+            return self._send(200, f.read_bytes(), ctype,
+                              [("Cache-Control", "private, max-age=31536000, immutable")])
 
         def _authed(self):
             # Host check blocks DNS rebinding; the cookie is only set via the
@@ -1045,6 +1065,8 @@ def make_handler(cfg, store, runner, token):
                     ("Set-Cookie", f"archpilot={token}; HttpOnly; SameSite=Strict; Path=/")])
             if not self._authed():
                 return self._send(403, "Open archpilot with the `archpilot` command.", "text/plain")
+            if u.path.startswith("/assets/"):
+                return self._asset(u.path[len("/assets/"):])
             if u.path == "/":
                 # Embed the first state so the page renders complete, with no loading flash.
                 boot = {"state": app_state(), "theme": current_theme()}
@@ -1053,8 +1075,13 @@ def make_handler(cfg, store, runner, token):
                     with store.lock:
                         boot["conv"] = json.loads(json.dumps(store.convs[cid]))
                 js = "window.BOOT = " + json.dumps(boot).replace("</", "<\\/") + ";"
-                html = (APP_DIR / "ui.html").read_text().replace("/*BOOT*/", js, 1)
-                return self._send(200, html.encode(), "text/html; charset=utf-8")
+                try:
+                    page = (UI_DIR / "index.html").read_text()
+                except OSError:
+                    return self._send(500, f"archpilot's app is missing ({UI_DIR}). Reinstall archpilot, "
+                                      "or run `archpilot tui`.", "text/plain")
+                html = page.replace("/*BOOT*/", js, 1)
+                return self._send(200, html.encode(), "text/html; charset=utf-8", [("Content-Security-Policy", CSP)])
             if u.path == "/api/state":
                 # ?v=N&wait=S: answer once the store moves past version N (or after S s).
                 if "v" in q:
@@ -1204,8 +1231,10 @@ def serve():
     cfg = load_config()
     store = Store()
     runner = Runner(cfg, store)
-    token = secrets.token_urlsafe(24)
+    # A restart after an update keeps the token, so open windows keep working.
+    token = os.environ.pop("ARCHPILOT_TOKEN", "") or secrets.token_urlsafe(24)
     httpd = Server(("127.0.0.1", cfg["port"]), make_handler(cfg, store, runner, token))
+    threading.Thread(target=restart_when_updated, args=(runner, token), daemon=True).start()
     tf = STATE_DIR / "token"
     fd = os.open(tf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.write(fd, token.encode())
@@ -1214,6 +1243,29 @@ def serve():
     snapshot(cfg, "archpilot started")
     print(f"archpilot listening on http://127.0.0.1:{cfg['port']}/", flush=True)
     httpd.serve_forever()
+
+
+def restart_when_updated(runner, token):
+    """An update (archy47-update, install.sh) replaces archpilot's files while the server
+    runs, maybe even during the turn that ran the update. Once no turn is running,
+    re-exec into the new code with the same token."""
+    def stamp():
+        try:
+            return tuple((APP_DIR / f).stat().st_mtime for f in ("archpilot.py", "ui/index.html"))
+        except OSError:
+            return None
+    start = stamp()
+    while True:
+        time.sleep(5)
+        now = stamp()
+        if not now or now == start:
+            continue
+        with runner.cv:
+            if runner.current or runner.queue:
+                continue
+            time.sleep(1)  # let the installer finish copying
+            os.execve(sys.executable, [sys.executable, str(APP_DIR / "archpilot.py"), "serve"],
+                      {**os.environ, "ARCHPILOT_TOKEN": token})
 
 
 def server_up(port):

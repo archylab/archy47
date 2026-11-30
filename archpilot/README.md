@@ -5,29 +5,28 @@ A terminal app for changing your Arch + Hyprland + DankMaterialShell setup with
 chats, and come back to any chat later. Nothing they do is permanent.
 
 Open it with **Super+P** (also Super+Shift+A), from the app launcher ("archpilot"), or by
-running `archpilot`: it opens in its own Ghostty window. `archpilot tui` runs it in the
-terminal you're in. Prefer the old browser window? Set `"open_with": "app"` in
-`~/.config/archpilot/config.json`.
+running `archpilot`: it opens in its own app window (Chrome's app mode, or a chrome-less
+Firefox). It follows your desktop colours, light or dark, as `archy47-theme` changes them.
+Prefer the terminal? `archpilot tui` runs the terminal app in the terminal you're in, and
+`"open_with": "tui"` in `~/.config/archpilot/config.json` makes Super+P open that instead.
 
 | Key | |
 |---|---|
-| Enter / Alt+Enter | Send / new line (↑ in an empty prompt brings back your last message) |
-| `/` in the prompt | Commands: `/new` `/diff` `/undo` `/agent` `/access` `/steps` `/login` `/delete` `/help` (Tab completes) |
-| Ctrl+P / F1 | Command palette / every key on one page |
-| Ctrl+N | New chat (Alt+1…4 picks a suggestion on the start page) |
+| Enter / Shift+Enter | Send / new line (↑ in an empty prompt brings back your last message) |
+| `/` in the prompt | Commands: `/new` `/diff` `/undo` `/agent` `/access` `/steps` `/login` `/rename` `/delete` `/help` (Tab completes) |
+| Ctrl+K | Command palette: every action, and every chat by name |
+| Ctrl+/ or F1 | Every key on one page |
+| Ctrl+Shift+O | New chat (Alt+1…4 picks a suggestion on the start page) |
 | Alt+↑ / Alt+↓ / Ctrl+F | Previous / next chat / find a chat |
 | Ctrl+O | Pick the assistant (Claude Code, Codex, Grok, Antigravity) |
-| Ctrl+D / Ctrl+U | Diff / undo the last turn that changed something (every turn's card also has its own *view diff* and *undo*) |
-| Ctrl+X | Stop the running turn |
+| Ctrl+D / Ctrl+U | Diff / undo the last turn that changed something (every turn's card also has its own *View changes* and *Undo*) |
+| Esc | Stop the running turn |
 | Ctrl+S | Switch between system access and the home-only sandbox |
 | Ctrl+E | Show every step an assistant took (or click a turn's step line) |
 | Ctrl+B | Hide or show the chat list |
-| PgUp / PgDn / End | Scroll the chat; End jumps back to the newest output and follows it |
-| Ctrl+L | Sign in to the assistant (opens a terminal) |
-| Ctrl+Q | Quit (the server keeps running) |
 
-The mouse works too: click a chat, a suggestion, the assistant or access label in the top
-bar, or the keys in the bottom bar.
+Replies stream in as the assistant works, with a live step list and timer. The diff
+viewer shows each changed file with line numbers; each chat keeps its own unsent draft.
 
 ## Why it can't break your system
 
@@ -69,9 +68,28 @@ and keep only the keys you change. The main ones:
   (`{prompt}` and `{session}` are filled in). Change these if a CLI changes its flags.
 - `read_only`: extra paths the assistants may not write.
 - `track` / `ignore`: what gets snapshotted.
-- `open_with`: `"app"` (chrome-less Firefox window, app_id `archpilot`), `"xdg-open"`,
-  or any command containing `{url}`.
+- `open_with`: `"app"` (the default: Chrome app window, or chrome-less Firefox),
+  `"tui"` (the terminal app in its own Ghostty window), `"xdg-open"`, or any command
+  containing `{url}`.
 
 The server listens on 127.0.0.1:47800 only, and needs a per-start secret token
 (the `archpilot` command passes it), so other local users or websites can't drive it.
 `archpilot stop` stops the server.
+
+## Working on the app
+
+The web app is React + TypeScript (Vite, Tailwind, Radix-based components in the shadcn
+style) in `web/`. Its build is committed in `ui/`, so installs and the offline USB image
+need no Node:
+
+```
+cd archpilot/web
+npm ci
+npm run dev       # http://localhost:5173, talking to the running archpilot server
+npm run build     # writes ../ui; commit it with the source
+```
+
+`tests/archpilot-web.py` runs a real server with a stand-in assistant and drives the
+built app in headless Chrome. CI fails if `ui/` doesn't match `web/`. The server restarts
+itself (keeping its token, so open windows carry on) once an update has replaced its
+files and no turn is running.

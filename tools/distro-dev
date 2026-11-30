@@ -348,9 +348,12 @@ sync() {
   link_overlay "$n"
   # archpilot runs from the repo too (its installer copies; link over the copies).
   if [[ -d $HOME/.local/share/archpilot && -d $r/archpilot ]]; then
-    for f in archpilot.py tui.py ui.html README.md; do
+    for f in archpilot.py tui.py README.md; do
       [[ -f $r/archpilot/$f ]] && ln -sfn "$r/archpilot/$f" "$HOME/.local/share/archpilot/$f"
     done
+    rm -f "$HOME/.local/share/archpilot/ui.html"
+    [[ -d $HOME/.local/share/archpilot/ui && ! -L $HOME/.local/share/archpilot/ui ]] && rm -rf "$HOME/.local/share/archpilot/ui"
+    [[ -d $r/archpilot/ui ]] && ln -sfn "$r/archpilot/ui" "$HOME/.local/share/archpilot/ui"
   fi
   for f in "$r"/system/usr/local/bin/"$n"-* "$r"/system/usr/local/share/applications/"$n"-*.desktop; do
     [[ -e $f ]] || continue
