@@ -10,8 +10,8 @@ Performance notes
   * The UI thread never waits on the network. Two background threads long-poll the server
     (/api/conv/<id>?rev=N&wait=S and /api/state?v=N&wait=S), so an update shows the moment
     it happens and an idle app does no work at all.
-  * Rendering is incremental: each message keeps its widget, and a streaming turn only
-    touches its newest block. Finished text is rendered once (Rich Markdown, cached).
+  * Rendering is incremental: each message keeps its widgets, a streaming turn only
+    re-renders the parts whose content changed, and Markdown renders are cached.
   * The only timer is the spinner, and it runs only while a turn is working.
 """
 import json
@@ -24,25 +24,45 @@ from pathlib import Path
 
 from rich.box import ROUNDED
 from rich.console import Group
-from rich.markdown import Heading, Markdown as RichMarkdown
+from rich.markdown import CodeBlock, Heading, Markdown as RichMarkdown
 from rich.panel import Panel
+from rich.syntax import Syntax
 from rich.text import Text
 from rich.theme import Theme as RichTheme
 from textual import on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.theme import Theme
-from textual.widgets import Footer, Label, ListItem, ListView, OptionList, Static, TextArea
+from textual.widgets import Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "archpilot"
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 LONG_POLL = 25          # seconds the server may hold a request
-STEPS_SHOWN = 3         # activity lines shown per group unless expanded
+STEPS_LIVE = 3          # steps shown while a turn works (all of them once expanded)
+
+SUGGESTIONS = [
+    ("Make the window gaps smaller", "layout"),
+    ("Install VS Code and theme it to match", "apps"),
+    ("Switch the accent colour to ocean blue", "look"),
+    ("Show battery percentage in the bar", "shell"),
+]
+
+COMMANDS = [  # slash commands typed in the prompt
+    ("new", "start a new chat", "new_chat"),
+    ("diff", "show what the last turn changed", "diff"),
+    ("undo", "undo the last turn that changed something", "undo"),
+    ("agent", "pick the assistant", "pick_agent"),
+    ("access", "system access ⇄ home-only sandbox", "access"),
+    ("steps", "show or hide every step", "expand"),
+    ("login", "sign in to the assistant", "login"),
+    ("delete", "delete this chat from the list", "delete_chat"),
+    ("help", "keys and commands", "help"),
+]
 
 
 # ------------------------------------------------------------------ server client
@@ -109,6 +129,20 @@ def theme_from(colors, mode="dark"):
     )
 
 
+def palette(colors, mode="dark"):
+    """Hex colours for the parts drawn with Rich (assistant text), from the theme."""
+    g = (colors or {}).get
+    return {"primary": g("primary", "#ffb3b6"), "accent": g("tertiary", "#e6c08d"),
+            "error": g("error", "#ffb4ab"), "warning": g("tertiary", "#e6c08d"),
+            "success": "#9bd4a0" if mode != "light" else "#2e7d32",
+            "fg": g("on_surface", "#f0dede"), "muted": g("on_surface_variant", "#d7c1c2"),
+            "faint": g("outline", "#9f8c8c"), "line": g("outline_variant", "#524343"),
+            "code_bg": g("surface_container", "#271d1e")}
+
+
+PAL = palette({})
+
+
 def markdown_styles(colors):
     """Styles for Rich Markdown (assistant text), so it matches the theme."""
     g = (colors or {}).get
@@ -123,6 +157,7 @@ def markdown_styles(colors):
         "markdown.item.bullet": f"bold {p}", "markdown.item.number": f"bold {p}",
         "markdown.hr": g("outline_variant", "#524343"),
         "markdown.table.border": g("outline_variant", "#524343"),
+        "markdown.table.header": f"bold {p}",
     })
 
 
@@ -130,8 +165,21 @@ class LeftHeading(Heading):
     LEVEL_ALIGN = {}  # Rich centres h1/h2; in a chat every heading sits on the left.
 
 
+class FramedCode(CodeBlock):
+    """Code blocks in a rounded frame, titled with their language."""
+
+    def __rich_console__(self, console, options):
+        code = str(self.text).rstrip()
+        syntax = Syntax(code, self.lexer_name, theme=self.theme, word_wrap=True,
+                        background_color="default")
+        title = Text(f" {self.lexer_name} ", PAL["faint"]) if self.lexer_name != "text" else None
+        yield Panel(syntax, box=ROUNDED, border_style=PAL["line"], title=title, title_align="right",
+                    padding=(0, 1))
+
+
 class ChatMarkdown(RichMarkdown):
-    elements = {**RichMarkdown.elements, "heading_open": LeftHeading}
+    elements = {**RichMarkdown.elements, "heading_open": LeftHeading, "fence": FramedCode,
+                "code_block": FramedCode}
 
 
 @lru_cache(maxsize=512)
@@ -143,31 +191,76 @@ def md(text):
 
 def ago(ts):
     s = max(0, time.time() - (ts or 0))
-    for n, u in ((86400, "d"), (3600, "h"), (60, "m")):
+    for n, u in ((86400 * 7, "w"), (86400, "d"), (3600, "h"), (60, "m")):
         if s >= n:
-            return f"{int(s // n)}{u} ago"
-    return "just now"
+            return f"{int(s // n)}{u}"
+    return "now"
+
+
+def day_group(ts):
+    now = time.localtime()
+    start = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
+    ts = ts or 0
+    if ts >= start:
+        return "Today"
+    if ts >= start - 86400:
+        return "Yesterday"
+    if ts >= start - 6 * 86400:
+        return "This week"
+    return "Older"
 
 
 def clock(a, b=None):
     if not a:
         return ""
     s = int((b or time.time()) - a)
-    return f"{s // 60}:{s % 60:02d}" if s >= 60 else f"{s}s"
+    return f"{s // 60}m {s % 60:02d}s" if s >= 60 else f"{s}s"
 
 
-def blocks_of(parts):
-    """Parts -> display blocks: consecutive activity lines group together."""
-    out = []
-    for p in parts:
-        if p["kind"] == "activity":
-            if out and out[-1][0] == "steps":
-                out[-1][1].append(p["text"])
-            else:
-                out.append(("steps", [p["text"]]))
-        else:
-            out.append(("text", p["text"]))
-    return [(k, tuple(v) if k == "steps" else v) for k, v in out]
+def plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+EDIT_WORDS = ("edit", "write", "multiedit", "notebookedit", "update", "add", "delete")
+READ_WORDS = ("read", "ls", "view", "cat")
+FIND_WORDS = ("grep", "glob", "search", "find")
+
+
+def step_kind(text):
+    if text.startswith("$ "):
+        return "command"
+    low = text.partition(" ")[0].lower()
+    if low in EDIT_WORDS:
+        return "edit"
+    if low in READ_WORDS:
+        return "read"
+    if low in FIND_WORDS:
+        return "search"
+    if low.startswith("web") or low == "fetch":
+        return "web"
+    return "other"
+
+
+GLYPH = {"command": "❯", "edit": "✎", "read": "◌", "search": "⌕", "web": "⊕", "other": "·"}
+
+
+def step_markup(text):
+    k = step_kind(text)
+    g = f"[$accent]{GLYPH[k]}[/]" if k in ("command", "edit") else f"[$faint]{GLYPH[k]}[/]"
+    if k == "command":
+        return f"{g} [$foreground]{escape(text[2:])}[/]"
+    head, _, rest = text.partition(" ")
+    return f"{g} [$muted]{escape(head)}[/]" + (f" [$foreground]{escape(rest)}[/]" if rest else "")
+
+
+def steps_summary(steps):
+    counts = {}
+    for s in steps:
+        k = step_kind(s)
+        counts[k] = counts.get(k, 0) + 1
+    words = {"command": "command", "edit": "edit", "read": "read", "search": "search", "web": "web lookup"}
+    bits = [plural(counts[k], w) for k, w in words.items() if counts.get(k)]
+    return " · ".join(bits)
 
 
 STATUS = {"done": ("$success", "●", "done"), "failed": ("$error", "●", "failed"),
@@ -175,138 +268,74 @@ STATUS = {"done": ("$success", "●", "done"), "failed": ("$error", "●", "fail
           "running": ("$primary", None, "working")}
 
 
-# ------------------------------------------------------------------ message widgets
-
-def palette(colors, mode="dark"):
-    """Hex colours for the parts drawn with Rich (turn bodies), from the theme."""
-    g = (colors or {}).get
-    return {"primary": g("primary", "#ffb3b6"), "accent": g("tertiary", "#e6c08d"),
-            "error": g("error", "#ffb4ab"), "warning": g("tertiary", "#e6c08d"),
-            "success": "#9bd4a0" if mode != "light" else "#2e7d32",
-            "fg": g("on_surface", "#f0dede"), "muted": g("on_surface_variant", "#d7c1c2"),
-            "faint": g("outline", "#9f8c8c"), "line": g("outline_variant", "#524343")}
+def keycap(key, label, colour="$primary"):
+    return f"[b {colour} on $raised] {key} [/] [$muted]{label}[/]"
 
 
-def step_text(text, P):
-    """One activity line, with a glyph for what kind of step it is."""
-    t = Text(no_wrap=True, overflow="ellipsis")
-    if text.startswith("$ "):
-        t.append("❯ ", P["accent"])
-        t.append(text[2:], P["fg"])
-        return t
-    head, _, rest = text.partition(" ")
-    low = head.lower()
-    glyph = ("✎" if low in ("edit", "write", "multiedit", "notebookedit", "update", "add", "delete")
-             else "◌" if low in ("read", "ls", "view", "cat")
-             else "⌕" if low in ("grep", "glob", "search", "find")
-             else "⊕" if low.startswith("web") or low == "fetch"
-             else "◆" if low in ("task", "agent", "todowrite")
-             else "·")
-    t.append(glyph + " ", P["faint"])
-    t.append(head, P["muted"])
-    if rest:
-        t.append(" " + rest, P["fg"])
-    return t
+# ------------------------------------------------------------------ transcript widgets
 
+class UserMsg(Horizontal):
+    """Your message: a bubble on the right."""
 
-def steps_renderable(steps, expanded, P):
-    lines = steps if expanded or len(steps) <= STEPS_SHOWN + 1 else steps[-STEPS_SHOWN:]
-    hidden = len(steps) - len(lines)
-    rows = []
-    if hidden:
-        r = Text("┊ ", P["line"])
-        r.append(f"{hidden} earlier step{'s' if hidden != 1 else ''} · Ctrl+E shows all", P["faint"])
-        rows.append(r)
-    for i, s in enumerate(lines):
-        r = Text("└ " if i == len(lines) - 1 else "├ ", P["line"], no_wrap=True, overflow="ellipsis")
-        rows.append(r + step_text(s, P))
-    return Group(*rows)
-
-
-def tail_renderables(m, P):
-    out = []
-    if m.get("error"):
-        out.append(Panel(Text(str(m["error"]).strip(), P["error"]), box=ROUNDED, border_style=P["error"],
-                         title=Text(" error ", f"bold {P['error']}"), title_align="left", padding=(0, 1)))
-    ch = m.get("changes") or []
-    sysc = m.get("system") or {}
-    checks = m.get("checks") or []
-    undone = m.get("undone")
-    if ch or sysc:
-        files = [f"~/{c['path']}" for c in ch] + list(sysc.get("files") or [])
-        rows = []
-        for f in files[:8]:
-            rows.append(Text.assemble(("✎ ", P["accent"]), (f, P["faint"] if undone else P["fg"])))
-        if len(files) > 8:
-            rows.append(Text(f"… {len(files) - 8} more", P["faint"]))
-        for p in sysc.get("installed") or []:
-            rows.append(Text.assemble(("+ ", P["success"]), (p, P["fg"]), (" package", P["faint"])))
-        for p in sysc.get("removed") or []:
-            rows.append(Text.assemble(("− ", P["error"]), (p, P["fg"]), (" package", P["faint"])))
-        if checks:
-            rows.append(Text(""))
-        for c in checks:
-            ok = c.get("ok")
-            r = Text.assemble(("✓ " if ok else "✗ ", P["success"] if ok else P["error"]),
-                              (c.get("name", ""), P["fg"]))
-            if not ok and c.get("output"):
-                r.append("\n  " + str(c["output"]).strip()[:300], P["faint"])
-            rows.append(r)
-        n = len(files)
-        pk = len(sysc.get("installed") or []) + len(sysc.get("removed") or [])
-        title = ", ".join(x for x in (f"changed {n} file{'s' if n != 1 else ''}" if n else "",
-                                      f"{pk} package{'s' if pk != 1 else ''}" if pk else "") if x)
-        colour = P["line"] if undone else P["accent"]
-        out.append(Panel(Group(*rows), box=ROUNDED, border_style=colour, padding=(0, 1),
-                         title=Text(f" {title} ", f"bold {P['faint'] if undone else P['accent']}"),
-                         title_align="left",
-                         subtitle=Text(" undone " if undone else " Ctrl+D diff · Ctrl+U undo ",
-                                       P["warning"] if undone else P["faint"]),
-                         subtitle_align="right"))
-    elif checks:
-        out.append(Group(*[Text.assemble(("✓ " if c.get("ok") else "✗ ", P["success"] if c.get("ok") else P["error"]),
-                                         (c.get("name", ""), P["fg"])) for c in checks]))
-    return out
-
-
-class UserMsg(Static):
     def __init__(self, m):
-        super().__init__(classes="user")
-        self.border_title = "you"
-        self.update(Text(m["text"]))
+        super().__init__(classes="user-row")
+        self.bubble = Static(Text(m["text"]), classes="bubble")
+
+    def compose(self) -> ComposeResult:
+        yield self.bubble
 
 
 class SystemMsg(Static):
     def __init__(self, m):
-        super().__init__(escape(m.get("text", "")), classes="sysmsg")
+        text = m.get("text", "")
+        super().__init__(f"[$warning]↶[/] {escape(text)}", classes="sysmsg")
+
+
+class StepsLine(Static):
+    """The steps a turn took: one summary line, or the full list (click to toggle)."""
+
+    def on_click(self):
+        turn = self.parent
+        if isinstance(turn, Turn):
+            turn.toggle_steps()
 
 
 class Turn(Vertical):
-    """One assistant turn: a one-line head (status, spinner) and one body widget that draws
-    the steps, the text and the changes card. Few widgets keep relayout cheap; the body
-    re-renders only when the turn's content changes."""
+    """One assistant turn: head (status), steps, what it said, and a card with what it
+    changed. Each part re-renders only when its own content changes."""
 
     def __init__(self, m, agent_label, expanded):
         super().__init__(classes="turn")
         self.m = m
         self.agent_label = agent_label
-        self.expanded = expanded
-        self.sig = None
+        self.expanded_all = expanded
+        self.expanded = False
         self.ready = False
+        self.sigs = {}
         self.head = Static(classes="turn-head")
-        self.body = Static(classes="turn-body")
+        self.steps = StepsLine(classes="steps")
+        self.say = Static(classes="say")
+        self.err = Static(classes="err")
+        self.card = Static(classes="card")
 
     def compose(self) -> ComposeResult:
         yield self.head
-        yield self.body
+        yield self.steps
+        yield self.say
+        yield self.err
+        yield self.card
 
     def on_mount(self):
         self.ready = True
-        self.apply(self.m, force=True)
+        self.apply(self.m)
 
     @property
     def running(self):
         return self.m.get("status") in ("running", "queued")
+
+    def toggle_steps(self):
+        self.expanded = not self.expanded
+        self.apply(self.m)
 
     def set_head(self, spin=""):
         m = self.m
@@ -315,39 +344,138 @@ class Turn(Vertical):
         t = f"[{colour}]{icon}[/] [b]{escape(self.agent_label)}[/]  [$faint]{word}"
         if m.get("started"):
             t += f" · {clock(m.get('started'), m.get('finished'))}"
-        n = sum(1 for p in m.get("parts", []) if p["kind"] == "activity")
-        if n:
-            t += f" · {n} step{'s' if n != 1 else ''}"
         self.head.update(t + "[/]")
 
-    def apply(self, m, force=False, expanded=None):
+    def _changed(self, key, sig):
+        if self.sigs.get(key) == sig:
+            return False
+        self.sigs[key] = sig
+        return True
+
+    def apply(self, m, expanded=None):
         self.m = m
         if expanded is not None:
-            self.expanded = expanded
+            self.expanded_all = expanded
         if not self.ready:  # on_mount renders it
             return
         self.set_head()
-        sig = (len(m.get("parts", [])), (m.get("parts") or [{}])[-1].get("text"), m.get("status"),
-               m.get("error"), json.dumps(m.get("changes")), json.dumps(m.get("system")),
-               json.dumps(m.get("checks")), m.get("undone"), self.expanded)
-        if sig == self.sig and not force:
+        parts = m.get("parts", [])
+        steps = [p["text"] for p in parts if p["kind"] == "activity"]
+        texts = [p["text"] for p in parts if p["kind"] == "text"]
+        running = self.running
+        open_ = self.expanded or self.expanded_all
+
+        if self._changed("steps", (len(steps), steps[-1] if steps else None, running, open_)):
+            self.steps.display = bool(steps)
+            if steps:
+                if running or open_:
+                    shown = steps if open_ else steps[-STEPS_LIVE:]
+                    hidden = len(steps) - len(shown)
+                    arrow = "▾" if open_ else "▸"
+                    rows = [f"[$faint]{arrow} {plural(len(steps), 'step')}"
+                            f"{f' · {hidden} hidden' if hidden else ''}[/]"]
+                    for i, s in enumerate(shown):
+                        tee = "└" if i == len(shown) - 1 else "├"
+                        rows.append(f"[$line]{tee}[/] {step_markup(s)}")
+                    self.steps.update("\n".join(rows))
+                else:
+                    self.steps.update(f"[$faint]▸ {plural(len(steps), 'step')} · "
+                                      f"{escape(steps_summary(steps))}[/]")
+
+        body = "\n\n".join(texts)
+        if self._changed("say", (body, running and not parts)):
+            if body:
+                self.say.update(md(body))
+            elif running and not parts:
+                self.say.update("[$faint]thinking…[/]")
+            self.say.display = bool(body) or (running and not parts)
+
+        if self._changed("err", m.get("error")):
+            self.err.display = bool(m.get("error"))
+            if m.get("error"):
+                self.err.border_title = "error"
+                self.err.update(Text(str(m["error"]).strip()))
+
+        sig = (json.dumps(m.get("changes")), json.dumps(m.get("system")), json.dumps(m.get("checks")),
+               bool(m.get("undone")), m.get("status"))
+        if self._changed("card", sig):
+            self.render_card(m)
+
+    def render_card(self, m):
+        ch = m.get("changes") or []
+        sysc = m.get("system") or {}
+        checks = m.get("checks") or []
+        undone = bool(m.get("undone"))
+        tid = m.get("turn", "")
+        files = [f"~/{c['path']}" for c in ch] + list(sysc.get("files") or [])
+        inst, rem = sysc.get("installed") or [], sysc.get("removed") or []
+        if not (files or inst or rem or checks):
+            self.card.display = False
             return
-        self.sig = sig
-        P = self.app.pal
-        parts = []
-        blocks = blocks_of(m.get("parts", []))
-        for kind, val in blocks:
-            parts.append(steps_renderable(list(val), self.expanded, P) if kind == "steps" else md(val))
-            parts.append(Text(""))
-        if m.get("status") == "running" and not blocks:
-            parts += [Text("thinking…", P["faint"]), Text("")]
-        tail = tail_renderables(m, P)
-        for t in tail:
-            parts += [t, Text("")]
-        while parts and isinstance(parts[-1], Text) and not parts[-1].plain:
-            parts.pop()
-        self.body.update(Group(*parts))
-        self.body.display = bool(parts)
+        rows = [f"[$accent]✎[/] {escape(f)}" for f in files[:8]]
+        if len(files) > 8:
+            rows.append(f"[$faint]… {len(files) - 8} more[/]")
+        rows += [f"[$success]+[/] {escape(p)} [$faint]package[/]" for p in inst]
+        rows += [f"[$error]−[/] {escape(p)} [$faint]package[/]" for p in rem]
+        for c in checks:
+            ok = c.get("ok")
+            line = f"{'[$success]✓' if ok else '[$error]✗'}[/] {escape(c.get('name', ''))}"
+            if not ok and c.get("output"):
+                line += f"\n  [$faint]{escape(str(c['output']).strip()[:300])}[/]"
+            rows.append(line)
+        if files or inst or rem:
+            if undone:
+                rows.append("\n[$warning]↶ undone[/]")
+            elif not self.running:
+                rows.append(f"\n[@click=app.turn_diff('{tid}')]◇ view diff[/]   "
+                            f"[@click=app.turn_undo('{tid}')]↶ undo[/]")
+            bits = [plural(len(files), "file")] if files else []
+            if inst or rem:
+                bits.append(plural(len(inst) + len(rem), "package"))
+            self.card.border_title = "changed " + ", ".join(bits)
+        else:
+            self.card.border_title = "checks"
+        self.card.set_class(undone, "undone")
+        self.card.update("\n".join(rows))
+        self.card.display = True
+
+
+class Pill(Static):
+    """A top-bar label that runs an app action when clicked."""
+
+    def __init__(self, action, **kw):
+        super().__init__("", **kw)
+        self.action = action
+
+    async def on_click(self):
+        await self.app.run_action(self.action)
+
+
+class Suggestion(Static):
+    def __init__(self, n, text, tag):
+        super().__init__(f"[$faint]{escape(tag)}[/]\n{escape(text)}\n[$line]alt+{n}[/]", classes="suggestion")
+        self.text = text
+
+    def on_click(self):
+        self.app.use_suggestion(self.text)
+
+
+class Welcome(Vertical):
+    def __init__(self, agent_label):
+        super().__init__(classes="welcome")
+        self.agent_label = agent_label
+
+    def compose(self) -> ComposeResult:
+        yield Static("[b $primary]◆[/]", classes="welcome-mark")
+        yield Static("[b]What should change?[/]", classes="welcome-title")
+        yield Static(f"[$muted]Ask {escape(self.agent_label)} in plain words. It changes your setup, "
+                     "then shows you exactly what it did.[/]", classes="welcome-sub")
+        with Grid(classes="suggestions"):
+            for i, (text, tag) in enumerate(SUGGESTIONS, 1):
+                yield Suggestion(i, text, tag)
+        yield Static("[$faint]Every turn is snapshotted, so any change can be undone, even from a TTY:"
+                     " [/][$muted]archpilot undo[/][$faint].\nAnything that needs root asks for your "
+                     "password first.[/]", classes="welcome-foot")
 
 
 # ------------------------------------------------------------------ modals
@@ -366,8 +494,7 @@ class Picker(ModalScreen):
         with Vertical(classes="modal") as v:
             v.border_title = self.title_text
             v.border_subtitle = "↑↓ choose · Enter pick · Esc close"
-            ol = OptionList(*[Option(label, id=oid) for oid, label in self.options])
-            yield ol
+            yield OptionList(*[Option(label, id=oid) for oid, label in self.options])
 
     def on_mount(self):
         ol = self.query_one(OptionList)
@@ -384,22 +511,44 @@ class Picker(ModalScreen):
 class Confirm(ModalScreen):
     BINDINGS = [Binding("y,enter", "yes", "Yes"), Binding("n,escape", "no", "No")]
 
-    def __init__(self, title, question):
+    def __init__(self, title, question, yes="yes"):
         super().__init__()
         self.title_text = title
         self.q = question
+        self.yes = yes
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="modal") as v:
             v.border_title = self.title_text
-            v.border_subtitle = "y / Enter yes · n / Esc no"
             yield Static(self.q, classes="modal-body")
+            yield Static(f"[@click=screen.yes]{keycap('y', self.yes)}[/]    "
+                         f"[@click=screen.no]{keycap('n', 'cancel', '$muted')}[/]", classes="modal-keys")
 
     def action_yes(self):
         self.dismiss(True)
 
     def action_no(self):
         self.dismiss(False)
+
+
+class Help(ModalScreen):
+    BINDINGS = [Binding("escape,q,question_mark,f1", "dismiss", "Close")]
+
+    def compose(self) -> ComposeResult:
+        keys = [("Enter", "send"), ("Alt+Enter", "new line"), ("↑", "last message (empty prompt)"),
+                ("/", "commands in the prompt"), ("Ctrl+P", "command palette"),
+                ("Ctrl+N", "new chat"), ("Alt+↑ ↓", "previous / next chat"), ("Ctrl+F", "find a chat"),
+                ("Ctrl+O", "pick the assistant"), ("Ctrl+X", "stop the running turn"),
+                ("Ctrl+D", "diff of the last change"), ("Ctrl+U", "undo the last change"),
+                ("Ctrl+E", "show every step"), ("Ctrl+S", "system access ⇄ sandbox"),
+                ("Ctrl+B", "hide the chat list"), ("PgUp PgDn End", "scroll the chat"),
+                ("Ctrl+Q", "quit (the server keeps running)")]
+        rows = "\n".join(f"[b $primary]{k:<14}[/] [$muted]{escape(v)}[/]" for k, v in keys)
+        cmds = "\n".join(f"[b $accent]/{c:<13}[/] [$muted]{escape(d)}[/]" for c, d, _ in COMMANDS)
+        with Vertical(classes="modal help") as v:
+            v.border_title = "keys"
+            v.border_subtitle = "Esc close"
+            yield Static(rows + "\n\n" + cmds)
 
 
 def colour_diff(diff):
@@ -410,17 +559,17 @@ def colour_diff(diff):
         if line.startswith("diff --git"):
             files += 1
             name = line.split(" b/", 1)[-1] if " b/" in line else line[11:]
-            rows += ["", f"[b $primary]▍{escape(name)}[/]"]
+            rows += ["", f"[b $primary on $raised] {escape(name)} [/]"]
         elif line.startswith(("index ", "--- ", "+++ ", "new file", "deleted file", "similarity")):
             continue
         elif line.startswith("@@"):
             rows.append(f"[$faint]{e}[/]")
         elif line.startswith("+"):
             adds += 1
-            rows.append(f"[$success]{e}[/]")
+            rows.append(f"[$success on $success 8%]{e}[/]")
         elif line.startswith("-"):
             dels += 1
-            rows.append(f"[$error]{e}[/]")
+            rows.append(f"[$error on $error 8%]{e}[/]")
         else:
             rows.append(f"[$muted]{e}[/]")
     return "\n".join(rows).strip("\n"), adds, dels, files
@@ -439,7 +588,7 @@ class DiffView(ModalScreen):
     def compose(self) -> ComposeResult:
         body, adds, dels, files = colour_diff(self.diff)
         with Vertical(classes="modal wide") as v:
-            v.border_title = (f"changes · {files} file{'s' if files != 1 else ''} · "
+            v.border_title = (f"changes · {plural(files, 'file')} · "
                               f"[$success]+{adds}[/] [$error]−{dels}[/]") if self.diff else "changes"
             v.border_subtitle = "j/k scroll · space page · q close"
             with VerticalScroll(id="diff"):
@@ -463,7 +612,9 @@ class DiffView(ModalScreen):
 # ------------------------------------------------------------------ input
 
 class Prompt(TextArea):
-    """Enter sends; Alt+Enter or Ctrl+J adds a new line; Up on an empty prompt recalls."""
+    """Enter sends; Alt+Enter or Ctrl+J adds a new line; Up on an empty prompt recalls;
+    Tab completes a /command; End with nothing left to move past jumps the chat to its
+    newest output (the "End jumps there" hint works while typing)."""
     BINDINGS = [Binding("ctrl+j,alt+enter,shift+enter", "newline", "New line", show=False)]
 
     def action_newline(self):
@@ -481,19 +632,20 @@ class Prompt(TextArea):
             self.load_text(self.app.last_sent)
             self.move_cursor(self.document.end)
             return
+        if event.key == "end" and (not self.text or self.cursor_location == self.document.end):
+            event.prevent_default()
+            event.stop()
+            self.app.action_log_end()
+            return
+        if event.key == "tab" and self.text.startswith("/") and "\n" not in self.text:
+            hits = [c for c, _, _ in COMMANDS if c.startswith(self.text[1:].strip())]
+            if hits:
+                event.prevent_default()
+                event.stop()
+                self.load_text("/" + hits[0])
+                self.move_cursor(self.document.end)
+                return
         await super()._on_key(event)
-
-
-class ChatRow(ListItem):
-    def __init__(self, cid, text):
-        self.label = Static(text, classes="chat-row")
-        super().__init__(self.label, name=cid)
-        self.text = text
-
-    def set(self, text):
-        if text != self.text:
-            self.text = text
-            self.label.update(text)
 
 
 # ------------------------------------------------------------------ app
@@ -501,12 +653,13 @@ class ChatRow(ListItem):
 class Archpilot(App):
     TITLE = "archpilot"
     CSS = """
-    Screen { background: $background; layers: base overlay; }
+    Screen { background: $background; }
 
     #top { height: 1; background: $panel; padding: 0 1; }
     #brand { width: auto; color: $primary; text-style: bold; padding: 0 1; }
-    #chat-title { width: 1fr; color: $muted; padding: 0 1; text-overflow: ellipsis; }
+    #chat-title { width: 1fr; color: $muted; text-overflow: ellipsis; }
     .pill { width: auto; padding: 0 1; margin-left: 1; }
+    .pill:hover { text-style: reverse; }
     #agent-pill { background: $primary 18%; color: $primary; }
     #access-pill { background: $warning 18%; color: $warning; }
     #access-pill.sandbox { background: $success 18%; color: $success; }
@@ -515,27 +668,53 @@ class Archpilot(App):
 
     #side { width: 34; background: $surface; border-right: vkey $line; }
     #side.hidden { display: none; }
-    #side-title { height: 1; padding: 0 2; margin: 1 0 0 0; color: $faint; text-style: bold; }
-    #chats { background: $surface; height: 1fr; padding: 0 1; }
-    #chats > ListItem { padding: 0 1; margin: 0 0 1 0; background: $surface; }
-    #chats > ListItem.-highlight { background: $raised; }
-    #chats:focus > ListItem.-highlight { background: $primary 22%; }
-    #chats > ListItem.current { border-left: outer $primary; padding-left: 0; }
-    #side-foot { height: auto; padding: 1 2; border-top: hkey $line; color: $muted; }
+    #filter { margin: 1 1 0 1; height: 3; border: round $line; background: $surface; padding: 0 1; }
+    #filter:focus { border: round $primary; }
+    #chats { background: $surface; height: 1fr; border: none; padding: 0 1; margin-top: 1;
+             scrollbar-size-vertical: 1; scrollbar-color: $line; scrollbar-background: $surface; }
+    #chats:focus { border: none; }
+    #chats > .option-list--option { padding: 0 1; }
+    #chats > .option-list--option-highlighted { background: $raised; }
+    #chats:focus > .option-list--option-highlighted { background: $primary 22%; }
+    #chats > .option-list--option-hover { background: $raised 60%; }
+    #chats > .option-list--option-disabled { color: $faint; text-style: bold; }
+    #new-chat { height: 3; margin: 0 1 1 1; padding: 0 1; content-align: left middle;
+                border: round $line; color: $muted; link-color: $primary; link-style: bold; }
+    #new-chat:hover { border: round $primary; color: $foreground; }
+    #side-foot { height: auto; padding: 0 2 1 2; color: $faint; }
 
     #main { width: 1fr; }
     #log { height: 1fr; padding: 0 2; scrollbar-size-vertical: 1; scrollbar-color: $line;
            scrollbar-color-hover: $faint; scrollbar-color-active: $primary;
            scrollbar-background: $background; scrollbar-background-hover: $background;
            scrollbar-background-active: $background; align-horizontal: center; }
-    #log > * { max-width: 112; }
-    .empty { width: 100%; height: auto; margin: 3 2; }
-    .user { height: auto; margin: 1 0 0 0; padding: 0 1; background: $panel; color: $foreground;
-            border: round $primary 50%; border-title-color: $primary; border-title-style: bold; }
-    .sysmsg { height: auto; margin: 1 0 0 0; padding: 0 1; color: $warning; border-left: outer $warning; }
-    .turn { height: auto; margin: 1 0 0 0; padding: 0 0 0 1; }
+    #log > * { max-width: 108; }
+
+    .welcome { height: auto; padding: 2 2 1 2; }
+    .welcome-mark { color: $primary; text-style: bold; }
+    .welcome-title { margin-top: 1; color: $foreground; }
+    .welcome-sub { margin-bottom: 1; }
+    .suggestions { grid-size: 2; grid-gutter: 1 2; height: auto; margin: 1 0; grid-rows: 5; }
+    .suggestion { height: 5; padding: 0 1; border: round $line; background: $surface; }
+    .suggestion:hover { border: round $primary; background: $panel; }
+    .welcome-foot { margin-top: 1; }
+
+    .user-row { height: auto; margin: 1 0 0 0; align-horizontal: right; }
+    .bubble { width: auto; max-width: 80%; height: auto; padding: 0 2; background: $primary 16%;
+              color: $foreground; border: round $primary 40%; }
+    .sysmsg { height: auto; margin: 1 0 0 0; padding: 0 1; color: $muted; background: $warning 8%;
+              border-left: outer $warning; }
+    .turn { height: auto; margin: 1 0 0 0; }
     .turn-head { height: 1; color: $muted; }
-    .turn-body { height: auto; padding: 0 0 0 2; }
+    .steps { height: auto; padding: 0 0 0 2; color: $muted; }
+    .steps:hover { background: $panel; }
+    .say { height: auto; padding: 1 0 0 2; }
+    .err { height: auto; margin: 1 0 0 2; padding: 0 1; color: $error; border: round $error 60%;
+           border-title-color: $error; display: none; }
+    .card { height: auto; margin: 1 0 0 2; padding: 0 1; border: round $accent 50%; display: none;
+            border-title-color: $accent; border-title-style: bold; link-color: $primary;
+            link-style: bold; link-background-hover: $primary 22%; link-color-hover: $primary; }
+    .card.undone { border: round $line; color: $faint; border-title-color: $faint; }
 
     #status { height: 1; padding: 0 3; color: $faint; }
     #prompt { height: auto; min-height: 3; max-height: 12; margin: 0 1 0 1; padding: 0 1;
@@ -543,17 +722,20 @@ class Archpilot(App):
               border-subtitle-color: $faint; }
     #prompt:focus { border: round $primary; border-title-color: $primary; }
     #prompt .text-area--cursor-line { background: transparent; }
+    #hints { height: 1; padding: 0 1; background: $panel; color: $muted; link-style: none;
+             link-background-hover: $raised; }
 
     .modal { width: 68; height: auto; max-height: 80%; padding: 1 2; background: $surface;
              border: round $primary; border-title-color: $primary; border-title-style: bold;
              border-subtitle-color: $faint; }
     .modal.wide { width: 92%; height: 88%; padding: 0 1; }
+    .modal.help { width: 64; }
     .modal-body { height: auto; }
+    .modal-keys { height: auto; margin-top: 1; link-style: none; }
     #diff { height: 1fr; scrollbar-size-vertical: 1; scrollbar-color: $line; }
-    Picker, Confirm, DiffView { align: center middle; background: $background 70%; }
-    OptionList { background: $surface; border: none; height: auto; max-height: 16; padding: 0; }
-    OptionList > .option-list--option-highlighted { background: $primary 22%; color: $foreground; }
-    Footer { background: $panel; }
+    Picker, Confirm, DiffView, Help { align: center middle; background: $background 70%; }
+    Picker OptionList { background: $surface; border: none; height: auto; max-height: 16; padding: 0; }
+    Picker OptionList > .option-list--option-highlighted { background: $primary 22%; color: $foreground; }
     Toast { background: $raised; border-left: outer $primary; }
     """
     BINDINGS = [
@@ -564,15 +746,21 @@ class Archpilot(App):
         Binding("ctrl+u", "undo", "Undo", priority=True),
         Binding("ctrl+s", "access", "Access", priority=True),
         Binding("ctrl+b", "toggle_side", "Chats", priority=True),
-        Binding("ctrl+e", "expand", "Steps", show=False, priority=True),
-        Binding("ctrl+l", "login", "Sign in", show=False, priority=True),
-        Binding("ctrl+w", "delete_chat", "Delete chat", show=False, priority=True),
-        Binding("alt+up", "chat_prev", "Previous chat", show=False, priority=True),
-        Binding("alt+down", "chat_next", "Next chat", show=False, priority=True),
+        Binding("ctrl+f", "find_chat", "Find chat", priority=True),
+        Binding("ctrl+e", "expand", "Steps", priority=True),
+        Binding("ctrl+l", "login", "Sign in", priority=True),
+        Binding("ctrl+w", "delete_chat", "Delete chat", priority=True),
+        Binding("alt+up", "chat_next(-1)", "Previous chat", priority=True),
+        Binding("alt+down", "chat_next(1)", "Next chat", priority=True),
+        Binding("alt+1", "suggest(0)", show=False, priority=True),
+        Binding("alt+2", "suggest(1)", show=False, priority=True),
+        Binding("alt+3", "suggest(2)", show=False, priority=True),
+        Binding("alt+4", "suggest(3)", show=False, priority=True),
+        Binding("f1", "help", "Help", priority=True),
         Binding("pageup", "log_page(-1)", show=False, priority=True),
         Binding("pagedown", "log_page(1)", show=False, priority=True),
         Binding("end", "log_end", show=False),
-        Binding("tab", "focus_next", "Chats ⇄ prompt", show=False),
+        Binding("escape", "focus_prompt", show=False),
         Binding("ctrl+q", "quit", "Quit", priority=True),
     ]
 
@@ -581,7 +769,6 @@ class Archpilot(App):
         self.api = Api(port)
         self.theme_fn = theme
         self.theme_file = Path(theme_file) if theme_file else None
-        self.theme_mtime = None
         t = theme() if theme else self.api.get("/api/theme")
         self.ap_colors = t.get("colors") or {}
         self.ap_mode = t.get("mode", "dark")
@@ -602,7 +789,9 @@ class Archpilot(App):
         self.expanded = False
         self.views = []
         self.view_conv = None
-        self.rows = {}
+        self.chat_rows = None
+        self.chat_ids = []
+        self.filter = ""
         self.last_sent = ""
         self.spinner = None
         self.tick = 0
@@ -614,29 +803,19 @@ class Archpilot(App):
             yield Static("◆ archpilot", id="brand")
             yield Static("", id="chat-title")
             yield Static("offline", id="conn-pill", classes="pill")
-            yield Static("", id="agent-pill", classes="pill")
-            yield Static("", id="access-pill", classes="pill")
+            yield Pill("app.pick_agent", id="agent-pill", classes="pill")
+            yield Pill("app.access", id="access-pill", classes="pill")
         with Horizontal():
             with Vertical(id="side"):
-                yield Static("CHATS", id="side-title")
-                yield ListView(id="chats")
+                yield Input(placeholder="⌕ find a chat", id="filter")
+                yield OptionList(id="chats")
+                yield Pill("app.new_chat", id="new-chat")
                 yield Static("", id="side-foot")
             with Vertical(id="main"):
                 yield VerticalScroll(id="log")
                 yield Static("", id="status")
                 yield Prompt(id="prompt", placeholder="Ask archpilot to change your setup…")
-        yield Footer(compact=True)
-
-    def welcome(self):
-        a = escape(self.label(self.agent))
-        return (f"[b $primary]What should change?[/]\n"
-                f"[$muted]Ask {a} in plain words. It edits your setup, then shows you what it changed.[/]\n\n"
-                "[$faint]try[/]  [$foreground]make the window gaps smaller[/]\n"
-                "     [$foreground]install VS Code and theme it to match[/]\n"
-                "     [$foreground]turn on night light after sunset[/]\n\n"
-                "[$faint]Every turn is snapshotted.[/] [b $primary]Ctrl+U[/] [$faint]undoes it,[/] "
-                "[b $primary]Ctrl+D[/] [$faint]shows the diff.\n"
-                "Anything that needs root asks for your password first.[/]")
+        yield Static("", id="hints")
 
     def get_css_variables(self):
         # The stylesheet is parsed before on_mount applies the theme, so supply the
@@ -644,7 +823,8 @@ class Archpilot(App):
         return {**super().get_css_variables(), **extra_vars(getattr(self, "ap_colors", None))}
 
     def apply_theme(self):
-        self.pal = palette(self.ap_colors, self.ap_mode)
+        global PAL
+        PAL = self.pal = palette(self.ap_colors, self.ap_mode)
         self.register_theme(theme_from(self.ap_colors, self.ap_mode))
         self.console.push_theme(markdown_styles(self.ap_colors))
         md.cache_clear()
@@ -653,6 +833,7 @@ class Archpilot(App):
         self.theme = "archy47"
 
     def on_mount(self):
+        self.query_one("#new-chat", Static).update("[b $primary]+[/] New chat  [$faint]Ctrl+N[/]")
         self.apply_theme()
         self.apply_state(self.state)
         self.render_conv(scroll_end=True)
@@ -662,20 +843,14 @@ class Archpilot(App):
             self.watch_conv(self.conv["id"], self.conv.get("rev", -1))
         if self.theme_file:
             self.set_interval(2.0, self.check_theme)
+        self.set_interval(30, lambda: self.apply_state(self.state, force=True))  # "2m ago" labels
 
     def get_system_commands(self, screen):
+        for c, d, action in COMMANDS:
+            yield SystemCommand(c.capitalize(), d, getattr(self, f"action_{action}"))
+        yield SystemCommand("Find a chat", "Filter the chat list (Ctrl+F)", self.action_find_chat)
+        yield SystemCommand("Toggle chat list", "Hide or show the sidebar (Ctrl+B)", self.action_toggle_side)
         yield from super().get_system_commands(screen)
-        for title, help_, fn in (
-                ("New chat", "Start a fresh conversation (Ctrl+N)", self.action_new_chat),
-                ("Switch assistant", "Claude Code, Codex or Grok (Ctrl+O)", self.action_pick_agent),
-                ("Show what changed", "Diff of the last turn that changed files (Ctrl+D)", self.action_diff),
-                ("Undo last change", "Put files back as they were before the turn (Ctrl+U)", self.action_undo),
-                ("Toggle access", "System access ⇄ home-only sandbox (Ctrl+S)", self.action_access),
-                ("Show all steps", "Expand every step of every turn (Ctrl+E)", self.action_expand),
-                ("Sign in", "Open a terminal to sign in to the assistant (Ctrl+L)", self.action_login),
-                ("Delete chat", "Remove this chat from the list (Ctrl+W)", self.action_delete_chat),
-                ("Toggle chat list", "Hide or show the sidebar (Ctrl+B)", self.action_toggle_side)):
-            yield SystemCommand(title, help_, fn)
 
     # ---- background sync (long-poll; never on the UI thread)
     @work(thread=True, exclusive=True, group="state")
@@ -729,39 +904,46 @@ class Archpilot(App):
             t = self.theme_fn()
             self.ap_colors, self.ap_mode = t.get("colors") or {}, t.get("mode", "dark")
             self.apply_theme()
-            if self.conv:
-                self.render_conv(scroll_end=False, rebuild=True)
+            self.render_conv(scroll_end=False, rebuild=True)
 
     # ---- applying data
     def label(self, agent):
         return (self.state.get("agents", {}).get(agent) or {}).get("label", agent or "")
 
-    def apply_state(self, st):
+    def apply_state(self, st, force=False):
         self.state = st
         convs = [c for c in st.get("conversations", []) if not c.get("deleted")]
-        lv = self.query_one("#chats", ListView)
+        if self.filter:
+            convs = [c for c in convs if self.filter in (c.get("title") or "").lower()]
         cur = self.conv["id"] if self.conv else None
-        want = []
+        rows, ids, group = [], [], None
         for c in convs:
-            busy = "[$primary]●[/] " if c.get("busy") else ""
-            want.append((c["id"], f"{busy}[b]{escape(c.get('title') or 'New chat')}[/]\n"
-                                  f"[$faint]{escape(self.label(c.get('agent')))} · {ago(c.get('updated'))}[/]"))
-        ids = [cid for cid, _ in want]
-        have = [item.name for item in lv.children if isinstance(item, ChatRow)]
-        if ids == have:
-            for item, (_, text) in zip(lv.children, want):
-                item.set(text)
-        else:
-            keep = lv.index
-            lv.clear()
-            lv.extend(ChatRow(cid, text) for cid, text in want)
-            if cur in ids:
-                lv.index = ids.index(cur)
-            elif keep is not None and ids:
-                lv.index = min(keep, len(ids) - 1)
-        for item in lv.children:
-            item.set_class(item.name == cur, "current")
-        self.query_one("#side-title", Static).update(f"CHATS [$line]{len(ids)}[/]" if ids else "CHATS")
+            g = day_group(c.get("updated"))
+            if g != group:
+                group = g
+                rows.append((f"#{g}", f"[$faint]{g.upper()}[/]", True))
+            mark = "[$primary]▌[/]" if c["id"] == cur else " "
+            busy = "[$primary]● [/]" if c.get("busy") else ""
+            title = c.get("title") or "New chat"
+            room = 26 - (2 if busy else 0)
+            title = title if len(title) <= room else title[:room - 1].rstrip() + "…"
+            rows.append((c["id"], f"{mark}{busy}[b]{escape(title)}[/]\n"
+                                  f" [$faint]{escape(self.label(c.get('agent')))} · {ago(c.get('updated'))}[/]",
+                         False))
+            ids.append(c["id"])
+        if rows != self.chat_rows or force:
+            self.chat_rows = rows
+            self.chat_ids = ids
+            ol = self.query_one("#chats", OptionList)
+            hl = ol.highlighted_option.id if ol.highlighted_option else None
+            ol.clear_options()
+            if rows:
+                ol.add_options([Option(text, id=oid, disabled=dis) for oid, text, dis in rows])
+            elif self.filter:
+                ol.add_option(Option("[$faint]no chat matches[/]", id="#none", disabled=True))
+            target = hl if hl in ids else cur
+            if target in ids:
+                ol.highlighted = ol.get_option_index(target)
         self.update_chrome()
 
     def update_chrome(self):
@@ -769,19 +951,30 @@ class Archpilot(App):
         access = st.get("access", "system")
         sb = st.get("sandbox") or {}
         agent = self.conv["agent"] if self.conv else self.agent
-        self.query_one("#agent-pill", Static).update(escape(self.label(agent)))
+        self.query_one("#agent-pill", Static).update(f"◆ {escape(self.label(agent))}")
         ap = self.query_one("#access-pill", Static)
-        ap.update("system access" if access == "system" else "sandbox · home only")
+        ap.update("⚠ system access" if access == "system" else "◇ sandbox")
         ap.set_class(access != "system", "sandbox")
         title = (self.conv or {}).get("title") or "New chat"
-        self.query_one("#chat-title", Static).update(escape(title))
-        foot = f"[$faint]new chats ›[/] [b]{escape(self.label(self.agent))}[/] [$faint]^O[/]"
-        if sb.get("msg"):
-            foot += f"\n[$faint]{escape(sb['msg'])}[/]"
-        self.query_one("#side-foot", Static).update(foot)
+        self.query_one("#chat-title", Static).update(f"[$line]›[/] {escape(title)}")
+        self.query_one("#side-foot", Static).update(escape(sb.get("msg", "")))
         pr = self.query_one("#prompt", Prompt)
         pr.border_title = f"message {escape(self.label(agent))}"
-        pr.border_subtitle = "Enter send · Alt+Enter new line · ↑ last message"
+        pr.border_subtitle = "⏎ send · alt+⏎ new line · / commands"
+        self.update_hints()
+
+    def update_hints(self):
+        busy = self.running_turn()
+        t = self.last_turn(with_changes=True)
+        keys = []
+        if busy:
+            keys.append(("^X", "stop", "stop"))
+        elif t and not t.get("undone"):
+            keys += [("^D", "diff", "diff"), ("^U", "undo", "undo")]
+        keys += [("^N", "new", "new_chat"), ("^O", "assistant", "pick_agent"), ("^P", "commands", "command_palette"),
+                 ("^B", "chats", "toggle_side"), ("F1", "keys", "help"), ("^Q", "quit", "quit")]
+        self.query_one("#hints", Static).update(
+            "  ".join(f"[@click=app.{a}]{keycap(k, l)}[/]" for k, l, a in keys))
 
     def apply_conv(self, c):
         if not self.conv or c.get("id") != self.conv.get("id"):
@@ -789,6 +982,13 @@ class Archpilot(App):
         self.conv = c
         self.render_conv(scroll_end=None)
         self.update_chrome()
+
+    def unseen(self):
+        """New output the transcript doesn't show yet: unread, and something is below."""
+        if not self.unread:
+            return False
+        log = self.query_one("#log", VerticalScroll)
+        return log.max_scroll_y > 0 and log.scroll_y < log.max_scroll_y - 1
 
     def following(self):
         """True while the transcript is pinned to the newest output (Textual's anchor: it
@@ -810,8 +1010,11 @@ class Archpilot(App):
             if not msgs:
                 if not self.views:
                     log.remove_children()
-                    log.mount(Static(self.welcome(), classes="empty"))
+                    log.mount(Welcome(self.label(self.agent)))
                     self.views = [None]
+                log.anchor(False)  # the welcome reads from the top, not pinned to the end
+                log.scroll_home(animate=False)
+                scroll_end = False
             else:
                 if self.views == [None]:
                     log.remove_children()
@@ -841,6 +1044,7 @@ class Archpilot(App):
             self.unread = False
         elif scroll_end is None and msgs and not self.following():
             self.unread = True
+            self.call_after_refresh(self.spin)  # once laid out: is anything really below?
         self.sync_spinner()
 
     # ---- the spinner: the only timer, and only while a turn works
@@ -865,25 +1069,51 @@ class Archpilot(App):
         self.tick += 1
         busy = self.running_turn()
         status = self.query_one("#status", Static)
+        text = self.query_one("#prompt", Prompt).text
+        if text.startswith("/") and "\n" not in text:
+            q = text[1:].strip()
+            hits = [(c, d) for c, d, _ in COMMANDS if c.startswith(q)]
+            status.update("  ".join(f"[b $accent]/{c}[/] [$faint]{escape(d)}[/]" for c, d in hits[:4])
+                          or f"[$faint]no command /{escape(q)} · F1 lists them[/]")
+            return
         if not busy:
-            status.update("[$primary]↓ new output · End jumps there[/]" if self.unread else "")
+            status.update("[$primary]↓ new output · End jumps there[/]" if self.unseen() else "")
             return
         s = SPIN[self.tick % len(SPIN)]
+        steps = sum(1 for p in busy.get("parts", []) if p["kind"] == "activity")
         if busy.get("status") == "queued":
             status.update(f"[$faint]{s} waiting for the previous turn to finish · Ctrl+X cancels[/]")
         else:
             status.update(f"[$primary]{s}[/] [$muted]{escape(self.label(busy.get('agent')))} is working[/]"
-                          f" [$faint]· {clock(busy.get('started'))} · Ctrl+X stops"
-                          f"{' · ↓ new output (End)' if self.unread else ''}[/]")
+                          f" [$faint]· {clock(busy.get('started'))}"
+                          f"{' · ' + plural(steps, 'step') if steps else ''} · Ctrl+X stops"
+                          f"{' · ↓ new output (End)' if self.unseen() else ''}[/]")
         if self.views and isinstance(self.views[-1], Turn) and self.views[-1].running:
             self.views[-1].set_head(s)
 
+    @on(TextArea.Changed, "#prompt")
+    def prompt_changed(self):
+        self.spin()
+
     # ---- events
-    @on(ListView.Selected, "#chats")
+    @on(OptionList.OptionSelected, "#chats")
     def chat_selected(self, ev):
-        if ev.item.name:
-            self.open_conv(ev.item.name)
+        oid = ev.option.id or ""
+        if oid and not oid.startswith("#"):
+            self.open_conv(oid)
             self.query_one("#prompt").focus()
+
+    @on(Input.Changed, "#filter")
+    def filter_changed(self, ev):
+        self.filter = ev.value.strip().lower()
+        self.apply_state(self.state)
+
+    @on(Input.Submitted, "#filter")
+    def filter_submitted(self):
+        ol = self.query_one("#chats", OptionList)
+        if self.chat_ids:
+            self.open_conv(self.chat_ids[0])
+        ol.focus() if not self.chat_ids else self.query_one("#prompt").focus()
 
     @work(thread=True, exclusive=True, group="open")
     def open_conv(self, cid):
@@ -906,11 +1136,23 @@ class Archpilot(App):
         text = ta.text.strip()
         if not text:
             return
+        if text.startswith("/") and "\n" not in text:
+            q = text[1:].strip().lower()
+            hit = next((a for c, _, a in COMMANDS if c == q), None) or \
+                next((a for c, _, a in COMMANDS if c.startswith(q)), None) if q else None
+            if hit:
+                ta.clear()
+                getattr(self, f"action_{hit}")()
+                return
+            if " " not in text:
+                self.notify(f"No command {text}. F1 lists them.", severity="warning")
+                return
         if self.running_turn():
             self.notify("Still working on the last message. Ctrl+X stops it.", severity="warning")
             return
         ta.clear()
         self.last_sent = text
+        self.query_one("#log", VerticalScroll).anchor()
         self.send(text, self.conv["id"] if self.conv else None)
 
     @work(thread=True, group="send")
@@ -932,25 +1174,41 @@ class Archpilot(App):
             ta.load_text(text)
         self.notify(err, severity="error", title="Not sent")
 
+    def use_suggestion(self, text):
+        ta = self.query_one("#prompt", Prompt)
+        ta.load_text(text)
+        ta.move_cursor(ta.document.end)
+        ta.focus()
+
+    def action_suggest(self, n):
+        if not (self.conv and self.conv.get("messages")) and n < len(SUGGESTIONS):
+            self.use_suggestion(SUGGESTIONS[n][0])
+
     def action_new_chat(self):
         self.workers.cancel_group(self, "conv")
         self.conv = None
         self.render_conv(scroll_end=False)
         self.apply_state(self.state)
-        self.query_one("#chats", ListView).index = None
         self.query_one("#prompt").focus()
 
     def action_chat_next(self, step=1):
-        lv = self.query_one("#chats", ListView)
-        ids = [i.name for i in lv.children]
+        ids = self.chat_ids
         if not ids:
             return
         cur = ids.index(self.conv["id"]) if self.conv and self.conv["id"] in ids else -1
         nxt = ids[(cur + step) % len(ids)] if cur >= 0 else ids[0]
         self.open_conv(nxt)
 
-    def action_chat_prev(self):
-        self.action_chat_next(-1)
+    def action_find_chat(self):
+        side = self.query_one("#side")
+        side.remove_class("hidden")
+        self.query_one("#filter", Input).focus()
+
+    def action_focus_prompt(self):
+        f = self.query_one("#filter", Input)
+        if f.has_focus and f.value:
+            f.value = ""
+        self.query_one("#prompt").focus()
 
     def action_log_page(self, n):
         log = self.query_one("#log", VerticalScroll)
@@ -963,16 +1221,19 @@ class Archpilot(App):
             self.spin()
 
     def action_log_end(self):
-        log = self.query_one("#log", VerticalScroll)
-        log.anchor()
+        self.query_one("#log", VerticalScroll).anchor()
         self.unread = False
         self.spin()
 
     def action_toggle_side(self):
         self.query_one("#side").toggle_class("hidden")
 
+    def action_help(self):
+        self.push_screen(Help())
+
     def action_pick_agent(self):
-        opts = [(k, f"{a['label']}{'' if a['installed'] else '  · not installed'}")
+        opts = [(k, f"{'[$primary]●[/]' if k == self.agent else ' '} {escape(a['label'])}"
+                    f"{'' if a['installed'] else '  [$faint]not installed[/]'}")
                 for k, a in self.state.get("agents", {}).items()]
 
         def done(k):
@@ -980,12 +1241,10 @@ class Archpilot(App):
                 self.agent = k
                 if self.conv and self.conv.get("messages"):
                     self.notify(f"New chats will use {self.label(k)}. Ctrl+N starts one.")
-                elif self.conv:
+                else:
                     self.conv = None  # empty chat: just start the next one with this assistant
-                    self.render_conv(scroll_end=False)
-                self.update_chrome()
-                if not self.conv:
                     self.render_conv(scroll_end=False, rebuild=True)
+                self.update_chrome()
         self.push_screen(Picker("assistant", opts, self.agent), done)
 
     def action_stop(self):
@@ -1010,12 +1269,21 @@ class Archpilot(App):
                 return m
         return None
 
+    def find_turn(self, tid):
+        for m in (self.conv or {}).get("messages", []):
+            if m.get("turn") == tid:
+                return m
+        return None
+
     def action_diff(self):
         t = self.last_turn(with_changes=True)
         if not t:
             self.notify("Nothing changed in this chat yet.")
             return
         self.load_diff(t["turn"])
+
+    def action_turn_diff(self, tid):
+        self.load_diff(tid)
 
     @work(thread=True, exclusive=True, group="diff")
     def load_diff(self, tid):
@@ -1027,14 +1295,22 @@ class Archpilot(App):
         if not t or t.get("undone"):
             self.notify("Nothing to undo in this chat.")
             return
+        self.confirm_undo(t)
+
+    def action_turn_undo(self, tid):
+        t = self.find_turn(tid)
+        if t and not t.get("undone"):
+            self.confirm_undo(t)
+
+    def confirm_undo(self, t):
         n = len(t.get("changes") or []) + len((t.get("system") or {}).get("files") or [])
 
         def done(yes):
             if yes:
                 self.bg_post("/api/undo", {"turn": t["turn"]}, "Undone.")
-        self.push_screen(Confirm("undo", f"Put back the [b]{n} file{'s' if n != 1 else ''}[/] the last turn "
-                                 f"changed?" + ("\n[$warning]It also changed the system, so this asks for "
-                                                "your password.[/]" if t.get("system") else "")), done)
+        self.push_screen(Confirm("undo", f"Put back the [b]{plural(n, 'file')}[/] this turn changed?"
+                                 + ("\n[$warning]It also changed the system, so this asks for "
+                                    "your password.[/]" if t.get("system") else ""), "undo"), done)
 
     def action_access(self):
         cur = self.state.get("access", "system")
@@ -1047,7 +1323,7 @@ class Archpilot(App):
         def done(yes):
             if yes:
                 self.bg_post("/api/access", {"access": new})
-        self.push_screen(Confirm("access", q), done)
+        self.push_screen(Confirm("access", q, "switch"), done)
 
     def action_login(self):
         self.bg_post("/api/login", {"agent": self.conv["agent"] if self.conv else self.agent},
@@ -1069,15 +1345,15 @@ class Archpilot(App):
                 self.bg_post("/api/rename", {"conv": cid, "delete": True})
                 self.action_new_chat()
         self.push_screen(Confirm("delete chat", "Delete this chat from the list?\n"
-                                 "[$muted]Its undo history stays.[/]"), done)
+                                 "[$muted]Its undo history stays.[/]", "delete"), done)
 
     def on_key(self, event):
-        # Single-key shortcuts when the prompt isn't focused (reading the transcript).
-        if isinstance(self.focused, Prompt) or self.screen is not self.screen_stack[0]:
+        # Single-key shortcuts while reading the transcript (prompt and filter not focused).
+        if isinstance(self.focused, (Prompt, Input)) or self.screen is not self.screen_stack[0]:
             return
         keys = {"d": self.action_diff, "u": self.action_undo, "e": self.action_expand,
-                "n": self.action_new_chat, "i": lambda: self.query_one("#prompt").focus(),
-                "slash": lambda: self.query_one("#prompt").focus()}
+                "n": self.action_new_chat, "i": self.action_focus_prompt,
+                "slash": self.action_find_chat, "question_mark": self.action_help}
         if event.key in keys:
             event.stop()
             keys[event.key]()

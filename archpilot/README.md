@@ -12,19 +12,22 @@ terminal you're in. Prefer the old browser window? Set `"open_with": "app"` in
 | Key | |
 |---|---|
 | Enter / Alt+Enter | Send / new line (↑ in an empty prompt brings back your last message) |
-| Ctrl+P | Command palette: every action, searchable |
-| Ctrl+N | New chat |
-| Alt+↑ / Alt+↓ | Previous / next chat |
-| Ctrl+B | Hide or show the chat list |
-| PgUp / PgDn / End | Scroll the chat; End jumps back to the newest output and follows it |
+| `/` in the prompt | Commands: `/new` `/diff` `/undo` `/agent` `/access` `/steps` `/login` `/delete` `/help` (Tab completes) |
+| Ctrl+P / F1 | Command palette / every key on one page |
+| Ctrl+N | New chat (Alt+1…4 picks a suggestion on the start page) |
+| Alt+↑ / Alt+↓ / Ctrl+F | Previous / next chat / find a chat |
 | Ctrl+O | Pick the assistant (Claude Code, Codex, Grok, Antigravity) |
-| Ctrl+D / Ctrl+U | Diff / undo the last turn that changed something |
+| Ctrl+D / Ctrl+U | Diff / undo the last turn that changed something (every turn's card also has its own *view diff* and *undo*) |
 | Ctrl+X | Stop the running turn |
 | Ctrl+S | Switch between system access and the home-only sandbox |
-| Ctrl+E | Show every step an assistant took |
+| Ctrl+E | Show every step an assistant took (or click a turn's step line) |
+| Ctrl+B | Hide or show the chat list |
+| PgUp / PgDn / End | Scroll the chat; End jumps back to the newest output and follows it |
 | Ctrl+L | Sign in to the assistant (opens a terminal) |
-| Tab | Chat list / prompt; in the list, Enter opens a chat |
 | Ctrl+Q | Quit (the server keeps running) |
+
+The mouse works too: click a chat, a suggestion, the assistant or access label in the top
+bar, or the keys in the bottom bar.
 
 ## Why it can't break your system
 
