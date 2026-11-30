@@ -346,6 +346,12 @@ sync() {
   link_config "$n"
   [[ -n $backup_dir ]] && say "replaced files kept in ${backup_dir/#$HOME/\~}"
   link_overlay "$n"
+  # archpilot runs from the repo too (its installer copies; link over the copies).
+  if [[ -d $HOME/.local/share/archpilot && -d $r/archpilot ]]; then
+    for f in archpilot.py tui.py ui.html README.md; do
+      [[ -f $r/archpilot/$f ]] && ln -sfn "$r/archpilot/$f" "$HOME/.local/share/archpilot/$f"
+    done
+  fi
   for f in "$r"/system/usr/local/bin/"$n"-* "$r"/system/usr/local/share/applications/"$n"-*.desktop; do
     [[ -e $f ]] || continue
     case $f in *.desktop) dst=/usr/local/share/applications/${f##*/} ;; *) dst=/usr/local/bin/${f##*/} ;; esac

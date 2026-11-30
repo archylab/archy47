@@ -339,6 +339,25 @@ refresh_shell() {
   ok "rebuilt and restarted"
 }
 
+# archpilot is installed per user (copied into ~/.local/share/archpilot): reinstall it
+# when the repo's copy changed. No root.
+refresh_archpilot() {
+  local app=$HOME/.local/share/archpilot f stale=0
+  distro_dev_active && return 0   # linked to the repo by distro-dev sync
+  [[ -d $app && -x $ARCHY47_ROOT/archpilot/install.sh ]] || return 0
+  for f in archpilot.py tui.py ui.html README.md; do
+    same_file "$ARCHY47_ROOT/archpilot/$f" "$app/$f" || stale=1
+  done
+  ((stale)) || return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would reinstall archpilot from the repo"
+    return 0
+  fi
+  step "archpilot"
+  run "$ARCHY47_ROOT/archpilot/install.sh" || { warn "couldn't reinstall archpilot; see $LOG"; return 0; }
+  ok "updated from the repo"
+}
+
 # A new release: /etc/os-release gets its version (one root step, only when it changed).
 refresh_version() {
   local want have
@@ -382,6 +401,7 @@ main() {
   ((UPGRADE)) && upgrade_system
   run_migrations
   refresh_shell
+  refresh_archpilot
   refresh_version
   refresh_self
   [[ $STEP_OPEN = 1 ]] && ok ""
