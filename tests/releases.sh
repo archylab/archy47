@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# archelon-update following signed releases, against a made-up origin in a temp folder:
+# moves to a release signed by the trusted key; refuses one signed by another key, an
+# unsigned tag, and a release that swaps the key for its own; follows a key rotation the
+# old key signed; trusts the first key once on an install that had none; turns a copy
+# without git history into a checkout; --status; --follow main.
+# Run: tests/releases.sh
+# shellcheck disable=SC2016
+set -uo pipefail
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+export HOME=$TMP/home XDG_CONFIG_HOME=$TMP/home/.config XDG_STATE_HOME=$TMP/home/.local/state \
+  XDG_CACHE_HOME=$TMP/home/.cache XDG_DATA_HOME=$TMP/home/.local/share XDG_RUNTIME_DIR=$TMP/run \
+  GIT_CONFIG_GLOBAL=$TMP/gitconfig GIT_CONFIG_NOSYSTEM=1
+unset HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS ARCHELON_DIR ARCHELON_FOLLOW
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$TMP/bin" "$TMP/no-migrations"
+printf '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' > "$GIT_CONFIG_GLOBAL"
+printf '#!/bin/sh\ncase " $* " in *" /usr/"*|*" /etc/"*) exit 0 ;; esac\nexec "$@"\n' > "$TMP/bin/fake-sudo"
+chmod +x "$TMP/bin/fake-sudo"
+export ARCHELON_SUDO=$TMP/bin/fake-sudo ARCHELON_OS_RELEASE=$TMP/os-release ARCHELON_SELF=$TMP/self \
+  MIGRATIONS_DIR=$TMP/no-migrations MIGRATION_STATE=$TMP/m/user MIGRATION_SYSTEM_STATE=$TMP/m/system \
+  MIGRATION_LEGACY_STATE=$TMP/m/old MIGRATION_LEGACY_SYSTEM_STATE=$TMP/m/oldsys
+
+FAILS=0 COUNT=0
+expect() {   # expect LABEL GOT WANT
+  COUNT=$((COUNT + 1))
+  if [[ $2 == "$3" ]]; then printf '  ok    %s\n' "$1"
+  else printf '  FAIL  %s\n        got:  %s\n        want: %s\n' "$1" "$2" "$3"; FAILS=$((FAILS + 1)); fi
+}
+for k in k1 k2 k3; do ssh-keygen -q -t ed25519 -N '' -C "$k" -f "$TMP/$k"; done
+signers() { for k in "$@"; do echo "archelon-releases namespaces=\"git\" $(cut -d' ' -f1,2 "$TMP/$k.pub")"; done; }
+
+# The origin: this repo's files (as they are now, committed or not), as a working repo
+# that publishes to a bare one.
+W=$TMP/work
+mkdir -p "$W"
+(cd "$SRC" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - 2>/dev/null) | tar -C "$W" -xf -
+git -C "$W" init -q
+release() {   # release VERSION KEY|unsigned [file-to-add]
+  echo "$1" > "$W/VERSION"
+  [[ -n ${3:-} ]] && echo "$1" > "$W/$3"
+  git -C "$W" add -A && git -C "$W" commit -q -m "Archelon $1"
+  case $2 in
+    unsigned) git -C "$W" tag "v$1" ;;
+    *) git -C "$W" -c gpg.format=ssh -c user.signingkey="$TMP/$2.pub" tag -s "v$1" -m "Archelon $1" ;;
+  esac
+  git -C "$W" push -q origin main "v$1" 2>/dev/null
+}
+git init -q --bare "$TMP/origin.git"
+git -C "$W" remote add origin "$TMP/origin.git"
+rm -f "$W/keys/release-signers"
+release 7.0.0 unsigned                          # an install from before release keys
+mkdir -p "$W/keys" && signers k1 > "$W/keys/release-signers"
+release 8.0.0 k1
+export ARCHELON_URL=$TMP/origin                 # the updater adds .git for a fresh copy
+
+I=$TMP/install
+git clone -q "$TMP/origin.git" "$I" && git -C "$I" checkout -q --detach v8.0.0
+update() { ARCHELON_DIR=$1 "$1/system/usr/local/bin/archelon-update" --no-upgrade "${@:2}" </dev/null >"$TMP/out" 2>&1; }
+at() { echo "$(cat "$1/VERSION") $(git -C "$1" describe --tags --exact-match 2>/dev/null)"; }
+
+echo "== a new release, signed by the trusted key"
+release 9.0.0 k1 new-in-9
+update "$I"; st=$?
+expect "update exits 0" "$st" 0
+expect "moved to v9.0.0" "$(at "$I")" "9.0.0 v9.0.0"
+expect "says the signature was checked" "$(grep -c 'signature checked' "$TMP/out")" 1
+expect "the release's files are there" "$(cat "$I/new-in-9")" 9.0.0
+
+echo "== --status"
+release 9.0.1 k1
+st_json=$(ARCHELON_DIR=$I "$I/system/usr/local/bin/archelon-update" --status)
+expect "says a newer release is there, following releases" \
+  "$(python3 -c 'import json,sys; j=json.loads(sys.argv[1]); print(j["latest"], j["behind"] > 0, j["follow"], repr(j["warning"]))' "$st_json")" "9.0.1 True releases ''"
+update "$I"
+expect "and takes it" "$(at "$I")" "9.0.1 v9.0.1"
+
+echo "== refused: another key, an unsigned tag, a release that brings its own key"
+release 9.1.0 k2
+update "$I"; st=$?
+expect "signed by another key: stays, exits 0" "$st $(at "$I")" "0 9.0.1 v9.0.1"
+expect "and says why" "$(grep -c 'not moving to the newest release' "$TMP/out")" 1
+st_json=$(ARCHELON_DIR=$I "$I/system/usr/local/bin/archelon-update" --status)
+expect "--status warns" "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["warning"] != "")' "$st_json")" True
+release 9.2.0 unsigned
+update "$I"
+expect "an unsigned tag: stays" "$(at "$I")" "9.0.1 v9.0.1"
+signers k2 > "$W/keys/release-signers"
+release 9.3.0 k2
+update "$I"
+expect "a release that swaps in its own key: stays" "$(at "$I")" "9.0.1 v9.0.1"
+
+echo "== a key rotation the trusted key signed"
+signers k1 k3 > "$W/keys/release-signers"
+release 9.4.0 k1
+update "$I"
+expect "the release adding the new key (signed by the old one)" "$(at "$I")" "9.4.0 v9.4.0"
+release 9.5.0 k3
+update "$I"
+expect "then a release signed by the new key" "$(at "$I")" "9.5.0 v9.5.0"
+
+echo "== an install from before release keys trusts the first one once"
+I7=$TMP/install7
+git clone -q "$TMP/origin.git" "$I7" && git -C "$I7" checkout -q --detach v7.0.0
+cp "$SRC/system/usr/local/bin/archelon-update" "$I7/system/usr/local/bin/"   # the new updater, the old repo
+cp "$SRC/lib/releases.sh" "$I7/lib/"
+update "$I7"; st=$?
+expect "moves to the newest release it can verify by its own key" "$st $(at "$I7")" "0 9.5.0 v9.5.0"
+expect "and says it trusted a key for the first time" "$(grep -c 'trusting Archelon.s release key for the first time' "$TMP/out")" 1
+
+echo "== a copy without git history (the USB image)"
+F=$TMP/fresh
+O=$TMP/older-copy
+mkdir -p "$O" && git -C "$I" archive v9.4.0 | tar -C "$O" -xf -
+cp "$SRC/system/usr/local/bin/archelon-update" "$O/system/usr/local/bin/"
+st_json=$(ARCHELON_DIR=$O "$O/system/usr/local/bin/archelon-update" --status)
+expect "--status on an older copy: the newer release is there, an update is needed" \
+  "$(python3 -c 'import json,sys; j=json.loads(sys.argv[1]); print(j["version"], j["latest"], j["behind"] > 0, j["needed"])' "$st_json")" "9.4.0 9.5.0 True True"
+mkdir -p "$F" && git -C "$I" archive v9.5.0 | tar -C "$F" -xf -
+st_json=$(ARCHELON_DIR=$F "$F/system/usr/local/bin/archelon-update" --status)
+expect "--status on a copy of the newest: nothing newer" \
+  "$(python3 -c 'import json,sys; j=json.loads(sys.argv[1]); print(j["latest"], j["behind"])' "$st_json")" "9.5.0 0"
+mkdir -p "$F/prebuilt" && echo keep > "$F/prebuilt/shell.key"
+update "$F"
+expect "becomes a checkout of its release" "$(at "$F")" "9.5.0 v9.5.0"
+expect "ignored files like prebuilt/ stay" "$(cat "$F/prebuilt/shell.key" 2>/dev/null)" keep
+
+echo "== --follow main"
+git -C "$W" commit -q --allow-empty -m "work after 9.5.0" && git -C "$W" push -q origin main
+ARCHELON_DIR=$I "$I/system/usr/local/bin/archelon-update" --follow main >/dev/null
+expect "remembered" "$(cat "$XDG_STATE_HOME/archelon/follow")" main
+update "$I"
+expect "back on main, at its tip" "$(git -C "$I" symbolic-ref -q --short HEAD) $(git -C "$I" log -1 --format=%s)" "main work after 9.5.0"
+ARCHELON_DIR=$I "$I/system/usr/local/bin/archelon-update" --follow releases >/dev/null
+expect "and back to releases" "$(cat "$XDG_STATE_HOME/archelon/follow")" releases
+
+echo
+if ((FAILS)); then echo "$FAILS of $COUNT failed"; exit 1; fi
+echo "all $COUNT passed"

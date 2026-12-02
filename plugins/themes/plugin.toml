@@ -1,0 +1,112 @@
+id = "themes"
+name = "Themes"
+version = "1.2.0"
+description = "Recolour everything, light or dark, the wallpaper."
+archelon = ">=0.8"
+author = "Archelon"
+permissions = ["exec:archelon-theme", "exec:archelon-shell"]
+
+[[beacon]]
+title = "Theme: Crimson"
+subtitle = "Recolour everything · archelon-theme crimson"
+keywords = ["theme", "colour", "color", "accent", "crimson"]
+icon = "palette"
+action = { run = ["archelon-theme", "crimson"] }
+
+[[beacon]]
+title = "Theme: Ember"
+subtitle = "Recolour everything · archelon-theme ember"
+keywords = ["theme", "colour", "color", "accent", "ember"]
+icon = "palette"
+action = { run = ["archelon-theme", "ember"] }
+
+[[beacon]]
+title = "Theme: Amber"
+subtitle = "Recolour everything · archelon-theme amber"
+keywords = ["theme", "colour", "color", "accent", "amber"]
+icon = "palette"
+action = { run = ["archelon-theme", "amber"] }
+
+[[beacon]]
+title = "Theme: Forest"
+subtitle = "Recolour everything · archelon-theme forest"
+keywords = ["theme", "colour", "color", "accent", "forest"]
+icon = "palette"
+action = { run = ["archelon-theme", "forest"] }
+
+[[beacon]]
+title = "Theme: Ocean"
+subtitle = "Recolour everything · archelon-theme ocean"
+keywords = ["theme", "colour", "color", "accent", "ocean"]
+icon = "palette"
+action = { run = ["archelon-theme", "ocean"] }
+
+[[beacon]]
+title = "Theme: Indigo"
+subtitle = "Recolour everything · archelon-theme indigo"
+keywords = ["theme", "colour", "color", "accent", "indigo"]
+icon = "palette"
+action = { run = ["archelon-theme", "indigo"] }
+
+[[beacon]]
+title = "Theme: Violet"
+subtitle = "Recolour everything · archelon-theme violet"
+keywords = ["theme", "colour", "color", "accent", "violet"]
+icon = "palette"
+action = { run = ["archelon-theme", "violet"] }
+
+[[beacon]]
+title = "Theme: Rose"
+subtitle = "Recolour everything · archelon-theme rose"
+keywords = ["theme", "colour", "color", "accent", "rose"]
+icon = "palette"
+action = { run = ["archelon-theme", "rose"] }
+
+[[beacon]]
+title = "Theme: Mono"
+subtitle = "Recolour everything · archelon-theme mono"
+keywords = ["theme", "colour", "color", "accent", "mono"]
+icon = "palette"
+action = { run = ["archelon-theme", "mono"] }
+
+[[beacon]]
+title = "Theme: Grey"
+subtitle = "Recolour everything · archelon-theme grey"
+keywords = ["theme", "colour", "color", "accent", "gray", "grey"]
+icon = "palette"
+action = { run = ["archelon-theme", "grey"] }
+
+[[beacon]]
+title = "Theme: White"
+subtitle = "Recolour everything · archelon-theme white"
+keywords = ["theme", "colour", "color", "accent", "white"]
+icon = "palette"
+action = { run = ["archelon-theme", "white"] }
+
+[[beacon]]
+title = "Light mode"
+subtitle = "archelon-theme light"
+keywords = ["light", "day", "bright", "theme"]
+icon = "light_mode"
+action = { run = ["archelon-theme", "light"] }
+
+[[beacon]]
+title = "Dark mode"
+subtitle = "archelon-theme dark"
+keywords = ["dark", "night", "theme"]
+icon = "dark_mode"
+action = { run = ["archelon-theme", "dark"] }
+
+[[beacon]]
+title = "Colours from the wallpaper"
+subtitle = "archelon-theme wallpaper"
+keywords = ["theme", "colour", "color", "wallpaper", "match"]
+icon = "colorize"
+action = { run = ["archelon-theme", "wallpaper"] }
+
+[[beacon]]
+title = "Pick a wallpaper"
+subtitle = "Each one recolours the desktop · Super + Y"
+keywords = ["wallpaper", "background", "theme"]
+icon = "wallpaper"
+action = { run = ["archelon-shell", "ipc", "call", "dankdash", "wallpaper"] }

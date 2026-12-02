@@ -1,0 +1,98 @@
+{
+ "archelon-amber.png": {
+  "hue": 29.0,
+  "colourful": 0.345,
+  "accent": "#e6872e",
+  "light": 0.18
+ },
+ "archelon-carapace.png": {
+  "hue": 352.0,
+  "colourful": 0.05,
+  "accent": "#d2142c",
+  "light": 0.034
+ },
+ "archelon-crimson.png": {
+  "hue": 357.4,
+  "colourful": 0.53,
+  "accent": "#e62e36",
+  "light": 0.114
+ },
+ "archelon-ember.png": {
+  "hue": 16.0,
+  "colourful": 0.277,
+  "accent": "#e65f2e",
+  "light": 0.076
+ },
+ "archelon-forest.png": {
+  "hue": 155.3,
+  "colourful": 0.473,
+  "accent": "#2ee69a",
+  "light": 0.217
+ },
+ "archelon-grey.png": {
+  "hue": 0.0,
+  "colourful": 0.0,
+  "accent": "#e62e2e",
+  "light": 0.55
+ },
+ "archelon-indigo.png": {
+  "hue": 225.5,
+  "colourful": 0.928,
+  "accent": "#2e5ae6",
+  "light": 0.15
+ },
+ "archelon-mono-signature.png": {
+  "hue": 0.0,
+  "colourful": 0.0,
+  "accent": "#e62e2e",
+  "light": 0.051
+ },
+ "archelon-mono.png": {
+  "hue": 0.0,
+  "colourful": 0.0,
+  "accent": "#e62e2e",
+  "light": 0.076
+ },
+ "archelon-ocean.png": {
+  "hue": 205.2,
+  "colourful": 0.926,
+  "accent": "#2e98e6",
+  "light": 0.246
+ },
+ "archelon-pinstripe.png": {
+  "hue": 352.0,
+  "colourful": 0.05,
+  "accent": "#d2142c",
+  "light": 0.054
+ },
+ "archelon-rose.png": {
+  "hue": 335.7,
+  "colourful": 0.868,
+  "accent": "#e62e78",
+  "light": 0.244
+ },
+ "archelon-signature.png": {
+  "hue": 352.0,
+  "colourful": 0.05,
+  "accent": "#d2142c",
+  "light": 0.045
+ },
+ "archelon-tide.png": {
+  "hue": 352.0,
+  "colourful": 0.05,
+  "accent": "#d2142c",
+  "light": 0.045
+ },
+ "archelon-violet.png": {
+  "hue": 261.2,
+  "colourful": 0.429,
+  "accent": "#6f2ee6",
+  "light": 0.115
+ },
+ "archelon-white.png": {
+  "hue": 0.0,
+  "colourful": 0.0,
+  "accent": "#e62e2e",
+  "light": 0.783
+ }
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+GenericName=Text Editor
+Comment=Quick notes and text files
+Exec=/usr/local/bin/archelon-shell ipc call notepad openFile %f
+Icon=archelon-notepad
+Terminal=false
+NoDisplay=true
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
+StartupNotify=false

@@ -1,0 +1,12 @@
+NAME="Archelon"
+PRETTY_NAME="Archelon"
+ID=archelon
+ID_LIKE=arch
+BUILD_ID=rolling
+VERSION="@VERSION@"
+ANSI_COLOR="38;2;225;29;72"
+HOME_URL="@URL@"
+DOCUMENTATION_URL="@URL@#readme"
+SUPPORT_URL="@URL@/issues"
+BUG_REPORT_URL="@URL@/issues"
+LOGO=archelon

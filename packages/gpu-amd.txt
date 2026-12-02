@@ -1,0 +1,5 @@
+# AMD graphics. Not yet tested on Archelon hardware.
+mesa
+lib32-mesa
+vulkan-radeon
+lib32-vulkan-radeon

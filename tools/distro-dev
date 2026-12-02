@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# Run Archelon or Predarch on this machine straight from their git checkouts, and switch
+# between them in seconds. Edits in either repo show up live: the desktop config, the
+# commands, wallpapers and the shell's own QML are symlinks into the working tree.
+#
+#   distro-dev status            which one is active, what is set up
+#   distro-dev setup <name|all>  one-time, as root (one password prompt): link that distro's
+#                                commands, wallpapers, icons, logos and agent guide into the
+#                                system from its repo
+#   distro-dev use <name>        switch everything: ~/.config links, the shell, the agent
+#                                guide and wallpaper, and (one password prompt) the system's
+#                                name: os-release, hostname, login greeting, boot menu titles
+#                                and boot splash (initramfs rebuilt in the background)
+#   distro-dev shell <name>      rebuild that distro's shell (after editing shell/build.sh;
+#                                QML edits need no rebuild)
+#   distro-dev sync [name]       bring the active distro back in line with its repo after a
+#                                pull: link new config and overlay files, link new
+#                                commands, helpers and launcher entries (password prompt, only
+#                                then), rebuild the shell when its sources changed.
+#                                archelon-update runs this.
+#   distro-dev reload            reload Hyprland and restart the shell
+#   distro-dev off               stop: restore your own ~/.config files and the installed shell
+#
+# Names: archelon, predarch. Repos default to ~/Developer/<name>; override with
+# DISTRO_DEV_ARCHELON=/path or DISTRO_DEV_PREDARCH=/path.
+#
+# The hostname only changes while it is a distro name (predarch / archelon), so one you
+# chose yourself is kept. Apps already running keep their old names until restarted.
+set -euo pipefail
+
+NAMES=(archelon predarch)
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/distro-dev
+SHELLS=${XDG_DATA_HOME:-$HOME/.local/share}/distro-dev
+# archelon-shell runs the build named here instead of /usr/share/archelon/shell.
+SHELL_DIR_FILE=${XDG_STATE_HOME:-$HOME/.local/state}/archelon/shell-dir
+# Where this pointed the shell while dms (DankMaterialShell's backend) started it.
+OLD_DROPIN=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/dms.service.d/zz-distro-dev.conf
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}
+
+die() { printf 'distro-dev: %s\n' "$*" >&2; exit 1; }
+say() { printf '  %s\n' "$*"; }
+
+repo_of() {
+  case $1 in
+    archelon) echo "${DISTRO_DEV_ARCHELON:-$HOME/Developer/archelon-linux}" ;;
+    predarch) echo "${DISTRO_DEV_PREDARCH:-$HOME/Developer/predarch}" ;;
+    *) die "unknown distro '$1' (archelon or predarch)" ;;
+  esac
+}
+title_of() { case $1 in archelon) echo Archelon ;; predarch) echo Predarch ;; esac; }
+active() { cat "$STATE/active" 2>/dev/null || echo none; }
+other_of() { [[ $1 = archelon ]] && echo predarch || echo archelon; }
+
+check_repo() {
+  local r; r=$(repo_of "$1")
+  [[ -f $r/install.sh && -d $r/config ]] || die "$1 repo not found at $r"
+}
+
+# ---------------------------------------------------------------- system layer (root)
+setup() {
+  local names=("$@") n r script
+  [[ ${names[0]:-} = all ]] && names=("${NAMES[@]}")
+  ((${#names[@]})) || die "usage: distro-dev setup <archelon|predarch|all>"
+  script=$(mktemp "${TMPDIR:-/tmp}/distro-dev-setup.XXXXXX")
+  {
+    echo 'set -eu'
+    echo "bak=/var/backups/distro-dev/$(date +%Y%m%d-%H%M%S)"
+    # Link one file; a real file already there is kept in the backup folder.
+    cat <<'SH'
+link() {
+  src=$1 dst=$2
+  [ -e "$src" ] || return 0
+  mkdir -p "$(dirname "$dst")"
+  if [ -e "$dst" ] && [ ! -L "$dst" ]; then
+    mkdir -p "$bak$(dirname "$dst")" && mv "$dst" "$bak$dst"
+  fi
+  ln -sfn "$src" "$dst"
+}
+SH
+    # Links an earlier setup made into a repo that has since moved or dropped the file.
+    echo "for d in /usr/local/bin /usr/local/lib /usr/share /usr/share/backgrounds /usr/share/icons/hicolor/scalable/apps /usr/local/share/applications; do"
+    echo "  find \"\$d\" -maxdepth 2 -xtype l -lname '$HOME/*' -print -delete 2>/dev/null | sed 's/^/removed stale link /' || true"
+    echo "done"
+    echo "for d in /usr/local/lib/* /usr/share/backgrounds/*; do [ -d \"\$d\" ] && rmdir \"\$d\" 2>/dev/null || true; done"
+    for n in "${names[@]}"; do
+      check_repo "$n"; r=$(repo_of "$n")
+      echo "# $n from $r"
+      for f in "$r"/system/usr/local/bin/"$n"-*; do echo "link '$f' '/usr/local/bin/${f##*/}'"; done
+      for f in "$r"/system/usr/local/lib/"$n"/*; do echo "link '$f' '/usr/local/lib/$n/${f##*/}'"; done
+      for f in "$r"/system/usr/share/"$n"/*; do echo "link '$f' '/usr/share/$n/${f##*/}'"; done
+      for f in logo.ansi logo.svg logo-64.png logo-256.png logo-512.png; do
+        echo "link '$r/branding/logo/$f' '/usr/share/$n/$f'"
+      done
+      echo "link '$r/branding/logo/logo.svg' '/usr/share/icons/hicolor/scalable/apps/$n.svg'"
+      for f in "$r"/branding/wallpapers/*.png "$r"/branding/wallpapers/index.json; do
+        echo "link '$f' '/usr/share/backgrounds/$n/${f##*/}'"
+      done
+      for f in "$r"/system/usr/share/icons/hicolor/scalable/apps/"$n"-*.svg; do
+        echo "link '$f' '/usr/share/icons/hicolor/scalable/apps/${f##*/}'"
+      done
+      for f in "$r"/system/usr/local/share/applications/"$n"-*.desktop; do
+        echo "link '$f' '/usr/local/share/applications/${f##*/}'"
+      done
+    done
+    echo 'command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true'
+    echo '[ -d "$bak" ] && echo "replaced files kept in $bak" || true'
+  } >"$script"
+  chmod 644 "$script"
+  echo "Linking ${names[*]} into the system (one password prompt)..."
+  pkexec /bin/sh "$script"
+  rm -f "$script"
+  for n in "${names[@]}"; do mkdir -p "$STATE" && touch "$STATE/setup-$n"; done
+  echo "done. Repo edits to commands, wallpapers and icons are now live."
+}
+
+# ---------------------------------------------------------------- the shell (user)
+shell_dir() { echo "$SHELLS/$1/shell"; }
+
+link_overlay() {
+  local n=$1 r d f rel
+  r=$(repo_of "$n"); d=$(shell_dir "$n")
+  # The shell's source (shell/src), or an older repo's overlay on a downloaded UI.
+  local src=$r/shell/src
+  [[ -d $src ]] || src=$r/shell/overlay
+  [[ -d $src ]] || return 0
+  while IFS= read -r -d '' f; do
+    rel=${f#"$src/"}
+    [[ $rel = Widgets/ReleaseHero.qml ]] && continue   # carries the build's version stamp
+    mkdir -p "$(dirname "$d/$rel")"
+    ln -sfn "$f" "$d/$rel"
+  done < <(find "$src" -type f -print0)
+}
+
+build_shell() {
+  local n=$1 r d
+  check_repo "$n"; r=$(repo_of "$n"); d=$(shell_dir "$n")
+  echo "Building $(title_of "$n") Shell (fonts download once, takes a minute)..."
+  mkdir -p "$(dirname "$d")"
+  "$r/shell/build.sh" "$d" >/dev/null
+  link_overlay "$n"
+  say "$(title_of "$n") Shell -> ${d/#$HOME/\~} (overlay QML linked to the repo)"
+}
+
+restart_shell() {
+  archelon-shell restart
+}
+
+shell_up() {
+  local _
+  for _ in $(seq 1 30); do archelon-shell ipc call settings get fontFamily >/dev/null 2>&1 && return 0; sleep 0.5; done
+  return 1
+}
+
+# ---------------------------------------------------------------- user layer
+backup_dir=""
+backup_file() {   # keep the user's own (non-link) file once, before linking over it
+  local dst=$1
+  [[ -e $dst && ! -L $dst ]] || return 0
+  [[ -n $backup_dir ]] || backup_dir="$STATE/backup/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup_dir/$(dirname "${dst#"$HOME/"}")"
+  mv "$dst" "$backup_dir/${dst#"$HOME/"}"
+  echo "${dst#"$HOME/"}" >>"$STATE/originals"
+}
+
+link_config() {
+  local n=$1 r f rel dst o ro
+  r=$(repo_of "$n"); o=$(other_of "$n"); ro=$(repo_of "$o")
+  # Drop links into the other repo first (files only it ships).
+  while IFS= read -r -d '' f; do
+    rel=${f#"$ro/config/"}
+    dst=$CONF/$rel
+    if [[ -L $dst && $(readlink "$dst") = "$ro/config/"* && ! -e $r/config/$rel ]]; then rm -f "$dst"; fi
+  done < <(find "$ro/config" -type f -print0 2>/dev/null)
+  while IFS= read -r -d '' f; do
+    rel=${f#"$r/config/"}
+    dst=$CONF/$rel
+    mkdir -p "$(dirname "$dst")"
+    backup_file "$dst"
+    ln -sfn "$f" "$dst"
+  done < <(find "$r/config" -type f -print0)
+}
+
+# Point Claude Code and Codex at this distro's guide (the installers' marked block).
+swap_agent_guide() {
+  local n=$1
+  python3 - "$n" "$(other_of "$n")" "$(title_of "$n")" <<'PY'
+import pathlib, re, sys
+n, o, title = sys.argv[1:4]
+guide = pathlib.Path(f"/usr/share/{n}/AGENTS.md")
+home = pathlib.Path.home()
+targets = {
+    home / ".claude/CLAUDE.md": f"This machine runs {title}. Follow its guide:\n@{guide}",
+    home / ".codex/AGENTS.md": guide.read_text().strip() if guide.exists() else "",
+}
+for path, body in targets.items():
+    if not path.exists() or not body:
+        continue
+    s = path.read_text()
+    s = re.sub(rf"\n*<!-- {o}:begin -->.*?<!-- {o}:end -->\n?", "\n", s, flags=re.S).lstrip("\n")
+    block = f"<!-- {n}:begin -->\n{body}\n<!-- {n}:end -->"
+    if f"<!-- {n}:begin -->" in s:
+        s = re.sub(rf"<!-- {n}:begin -->.*?<!-- {n}:end -->", lambda _: block, s, flags=re.S)
+    else:
+        s = block + "\n" + ("\n" + s if s.strip() else "")
+    path.write_text(s)
+PY
+}
+
+# Wallpaper and the picker's folder follow the distro. The same picture is kept when
+# the other distro has it (both ship the scenic set); otherwise the distro's default.
+swap_wallpaper() {
+  local n=$1 o cur base new
+  o=$(other_of "$n")
+  archelon-shell ipc call settings set wallpaperCyclingFolder "/usr/share/backgrounds/$n" >/dev/null 2>&1 || true
+  cur=$(archelon-shell ipc call wallpaper get 2>/dev/null || true)
+  [[ $cur = /usr/share/backgrounds/"$o"/* || -z $cur ]] || return 0
+  base=${cur##*/}; base=${base#"$o"-}
+  new=/usr/share/backgrounds/$n/$n-$base
+  if [[ ! -e $new ]]; then
+    case $n in
+      archelon) new=/usr/share/backgrounds/archelon/archelon-ocean.png ;;
+      predarch) new=/usr/share/backgrounds/predarch/predarch-crimson.png ;;
+    esac
+  fi
+  [[ -e $new ]] && archelon-shell ipc call wallpaper set "$new" >/dev/null 2>&1 || true
+}
+
+# The system's name, as root: os-release (kept through updates by a pacman hook that runs
+# after the distros' own), hostname, login greeting, boot menu titles, boot splash.
+# The root part is the fixed script below; the distro names are passed as arguments.
+IDENTITY_SH='set -eu
+n=$1 o=$2 t=$3 ot=$4 osrel=$5 splash=$6 repo=$7
+echo "$n" > /etc/distro-dev-active
+install -Dm644 "$osrel" "/usr/share/$n/os-release"
+rm -f /etc/os-release && install -m644 "/usr/share/$n/os-release" /etc/os-release
+mkdir -p /usr/local/lib/distro-dev /etc/pacman.d/hooks
+printf "%s\n" "#!/bin/sh" \
+  "# distro-dev: keep the active distro os-release (runs after the distros own hooks)." \
+  "n=\$(cat /etc/distro-dev-active 2>/dev/null) || exit 0" \
+  "src=/usr/share/\$n/os-release" \
+  "[ -f \"\$src\" ] && ! cmp -s \"\$src\" /etc/os-release && { rm -f /etc/os-release; install -m644 \"\$src\" /etc/os-release; }" \
+  "exit 0" > /usr/local/lib/distro-dev/apply-os-release
+chmod 755 /usr/local/lib/distro-dev/apply-os-release
+printf "%s\n" "[Trigger]" "Type = Path" "Operation = Install" "Operation = Upgrade" \
+  "Target = etc/os-release" "Target = usr/lib/os-release" "" "[Action]" \
+  "Description = Keeping the active distro os-release (distro-dev)..." \
+  "When = PostTransaction" "Exec = /usr/local/lib/distro-dev/apply-os-release" \
+  > /etc/pacman.d/hooks/zz-distro-dev-os-release.hook
+if [ "$(cat /etc/hostname 2>/dev/null)" = "$o" ] || [ "$(cat /etc/hostname 2>/dev/null)" = "$n" ]; then
+  hostnamectl hostname "$n" 2>/dev/null || echo "$n" > /etc/hostname
+  sed -i -E "s/([[:space:]])$o(\.localdomain)?([[:space:]]|\$)/\1$n\2\3/g; s/([[:space:]])$o([[:space:]]|\$)/\1$n\2/g" /etc/hosts
+fi
+if [ -f /etc/greetd/config.toml ]; then
+  sed -i "s/--greeting \x27\([^\x27]*\)$ot\([^\x27]*\)\x27/--greeting \x27\1$t\2\x27/" /etc/greetd/config.toml
+fi
+esp=$(bootctl --print-esp-path 2>/dev/null || true)
+if [ -n "$esp" ] && [ -d "$esp/loader/entries" ]; then
+  sed -i -E "s/^(title[[:space:]]+)$ot/\1$t/" "$esp"/loader/entries/*.conf 2>/dev/null || true
+fi
+# App launcher: only the entries of the active distro (Theme, Screenshot...), and its
+# overrides of app names ("Archelon Shell", not "Predarch Shell"). A last-running pacman
+# hook re-applies the tidy-launcher of the active distro after the hooks of each distro.
+apps=/usr/local/share/applications
+for f in "$apps/$o"-*.desktop; do [ -L "$f" ] && rm -f "$f"; done
+for f in "$repo/system/usr/local/share/applications/$n"-*.desktop; do
+  [ -f "$f" ] && ln -sfn "$f" "$apps/${f##*/}"
+done
+cat > /usr/local/lib/distro-dev/apply-launcher <<"EOF"
+#!/bin/sh
+# distro-dev: drop launcher overrides written by the inactive distro, re-run the active one.
+n=$(cat /etc/distro-dev-active 2>/dev/null) || exit 0
+for f in /usr/local/share/applications/*.desktop; do
+  { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+  grep -q "^X-.*-Override=true" "$f" && ! grep -qi "^X-$n-Override=true" "$f" && rm -f "$f"
+done
+[ -x "/usr/local/lib/$n/tidy-launcher" ] && "/usr/local/lib/$n/tidy-launcher"
+exit 0
+EOF
+chmod 755 /usr/local/lib/distro-dev/apply-launcher
+printf "%s\n" "[Trigger]" "Type = Path" "Operation = Install" "Operation = Upgrade" \
+  "Operation = Remove" "Target = usr/share/applications/*.desktop" "" "[Action]" \
+  "Description = Tidying the app launcher for the active distro (distro-dev)..." \
+  "When = PostTransaction" "Exec = /usr/local/lib/distro-dev/apply-launcher" \
+  > /etc/pacman.d/hooks/zz-distro-dev-launcher.hook
+/usr/local/lib/distro-dev/apply-launcher
+echo "  launcher: $t app names and entries"
+# Splash files are copied, not linked: the initramfs cannot follow links into /home.
+if [ -f "$splash/$n.plymouth" ]; then
+  mkdir -p "/usr/share/plymouth/themes/$n"
+  for f in "$splash"/*; do install -m644 "$f" "/usr/share/plymouth/themes/$n/"; done
+fi
+if [ -f "/usr/share/plymouth/themes/$n/$n.plymouth" ] && command -v plymouth-set-default-theme >/dev/null; then
+  if [ "$(plymouth-set-default-theme)" != "$n" ]; then
+    plymouth-set-default-theme "$n"
+    systemd-run --quiet --no-block --unit="distro-dev-initramfs-$(date +%s)" mkinitcpio -P >/dev/null 2>&1 || true
+    echo "  boot splash: $n (initramfs rebuilding in the background)"
+  fi
+fi'
+
+switch_identity() {
+  local n=$1 o t ot r version osrel
+  o=$(other_of "$n"); t=$(title_of "$n"); ot=$(title_of "$o"); r=$(repo_of "$n")
+  version=$(cat "$r/VERSION" 2>/dev/null || echo dev)
+  osrel=$(mktemp "${TMPDIR:-/tmp}/distro-dev-os-release.XXXXXX")
+  url=https://github.com/krnblds/$n
+  [ "$n" = archelon ] && url=https://github.com/getarchelon/archelon-linux
+  sed -e "s|@VERSION@|$version|" -e "s|@URL@|$url|g" \
+    "$r/branding/os-release.in" >"$osrel"
+  chmod 644 "$osrel"
+  echo "Renaming the system to $t (one password prompt)..."
+  if pkexec /bin/sh -c "$IDENTITY_SH" distro-dev "$n" "$o" "$t" "$ot" "$osrel" "$r/branding/plymouth/$n" "$r"; then
+    say "system:  os-release, hostname ($(cat /etc/hostname)), login greeting, boot menu -> $t"
+  else
+    say "system name not changed (prompt cancelled?); run 'distro-dev use $n' again"
+  fi
+  rm -f "$osrel"
+}
+
+use() {
+  local n=${1:-}
+  [[ -n $n ]] || die "usage: distro-dev use <archelon|predarch>"
+  check_repo "$n"
+  [[ -e $STATE/setup-$n ]] || { echo "First, the one-time system setup for $n:"; setup "$n"; }
+  [[ -f $(shell_dir "$n")/shell.qml ]] || build_shell "$n"
+  link_overlay "$n"   # new overlay files since the build
+  mkdir -p "$STATE"
+  echo "Switching to $(title_of "$n")..."
+  link_config "$n"
+  [[ -n $backup_dir ]] && say "your own config files kept in ${backup_dir/#$HOME/\~}"
+  mkdir -p "$(dirname "$SHELL_DIR_FILE")"
+  shell_dir "$n" >"$SHELL_DIR_FILE"
+  rm -f "$OLD_DROPIN"
+  echo "$n" >"$STATE/active"
+  swap_agent_guide "$n"
+  switch_identity "$n"
+  # Saved desktop widgets carry the distro's name (predarchClock, archelonClock).
+  "$(repo_of archelon)/system/usr/local/bin/archelon-widgets" rename "$(other_of "$n")" "$n" >/dev/null 2>&1 || true
+  restart_shell
+  shell_up || true
+  swap_wallpaper "$n"
+  if [[ -x $CONF/hypr/check.sh ]]; then "$CONF/hypr/check.sh" --reload >/dev/null || say "Hyprland config has errors: hyprctl configerrors"; fi
+  say "config:  ~/.config -> $(repo_of "$n")/config"
+  say "shell:   $(shell_dir "$n" | sed "s|$HOME|~|") (QML overlay -> repo)"
+  say "guide:   /usr/share/$n/AGENTS.md"
+  echo "Now on $(title_of "$n"). Switch back: distro-dev use $(other_of "$n")"
+}
+
+sync() {
+  local n=${1:-$(active)} r f dst missing=0 key
+  [[ $n != none && $n = "$(active)" ]] || die "sync: $n isn't the distro in use (distro-dev use $n)"
+  r=$(repo_of "$n")
+  link_config "$n"
+  [[ -n $backup_dir ]] && say "replaced files kept in ${backup_dir/#$HOME/\~}"
+  link_overlay "$n"
+  for f in "$r"/system/usr/local/bin/"$n"-* "$r"/system/usr/local/share/applications/"$n"-*.desktop \
+           "$r"/system/usr/local/lib/"$n"/*; do
+    [[ -e $f ]] || continue
+    case $f in
+      *.desktop) dst=/usr/local/share/applications/${f##*/} ;;
+      */usr/local/lib/*) dst=/usr/local/lib/$n/${f##*/} ;;
+      *) dst=/usr/local/bin/${f##*/} ;;
+    esac
+    [[ $(readlink "$dst" 2>/dev/null) = "$f" ]] || { say "new in the repo: $dst"; missing=1; }
+  done
+  ((missing)) && setup "$n"
+  # The overlay is linked, so only the build's own inputs call for a rebuild.
+  key=$(cat "$r/VERSION" "$r/shell/build.sh" "$r/shell/rebrand.py" 2>/dev/null | sha256sum | cut -c1-64)
+  mkdir -p "$STATE"
+  if [[ $(cat "$STATE/shell-key-$n" 2>/dev/null) != "$key" || ! -f $(shell_dir "$n")/shell.qml ]]; then
+    build_shell "$n"
+    echo "$key" >"$STATE/shell-key-$n"
+    restart_shell
+  fi
+  if [[ -x $CONF/hypr/check.sh ]]; then "$CONF/hypr/check.sh" --reload >/dev/null || say "Hyprland config has errors: hyprctl configerrors"; fi
+  say "$(title_of "$n") is in line with ${r/#$HOME/\~}"
+}
+
+off() {
+  local f
+  echo "Leaving dev mode..."
+  for n in "${NAMES[@]}"; do
+    r=$(repo_of "$n")
+    while IFS= read -r -d '' f; do
+      dst=$CONF/${f#"$r/config/"}
+      [[ -L $dst && $(readlink "$dst") = "$r/config/"* ]] && rm -f "$dst"
+    done < <(find "$r/config" -type f -print0 2>/dev/null)
+  done
+  # Put the user's own files back (newest backup of each).
+  if [[ -f $STATE/originals ]]; then
+    sort -u "$STATE/originals" | while IFS= read -r rel; do
+      src=$(ls -d "$STATE"/backup/*/"$rel" 2>/dev/null | tail -1)
+      [[ -n $src && ! -e $HOME/$rel ]] && mkdir -p "$(dirname "$HOME/$rel")" && cp -a "$src" "$HOME/$rel"
+    done
+  fi
+  rm -f "$SHELL_DIR_FILE" "$OLD_DROPIN" "$STATE/active"
+  restart_shell
+  [[ -x $CONF/hypr/check.sh ]] && "$CONF/hypr/check.sh" --reload >/dev/null || true
+  echo "Off: your own ~/.config files are back and the installed shell runs."
+  echo "(System links from 'setup' stay; a full ./install.sh replaces them with copies.)"
+}
+
+status() {
+  local a n r
+  a=$(active)
+  echo "active: $a"
+  for n in "${NAMES[@]}"; do
+    r=$(repo_of "$n")
+    printf '  %-9s repo %s%s, system %s, shell %s\n' "$n" "${r/#$HOME/\~}" \
+      "$([[ -d $r ]] || echo ' (missing)')" \
+      "$([[ -e $STATE/setup-$n ]] && echo linked || echo 'not set up')" \
+      "$([[ -f $(shell_dir "$n")/shell.qml ]] && echo built || echo 'not built')"
+  done
+}
+
+case ${1:-status} in
+  status) status ;;
+  setup) shift; setup "$@" ;;
+  use) shift; use "${1:-}" ;;
+  archelon|predarch) use "$1" ;;
+  shell) shift; [[ -n ${1:-} ]] || die "usage: distro-dev shell <name>"; build_shell "$1"
+         [[ $(active) = "$1" ]] && restart_shell ;;
+  sync) shift; sync "${1:-}" ;;
+  reload) restart_shell; "$CONF/hypr/check.sh" --reload ;;
+  off) off ;;
+  -h|--help|help) sed -n '2,/^set -euo/{/^set/d;s/^# \{0,1\}//;p}' "$0" ;;
+  *) die "unknown command '$1' (see distro-dev help)" ;;
+esac

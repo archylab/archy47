@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""archelon-theme: change the colour scheme of the whole desktop at once.
+
+One accent colour (or your wallpaper) drives everything: the bar, launcher and
+notifications (Archelon Shell), window borders (Hyprland), GTK and Qt apps,
+the terminal, Firefox and code editors. The shell does the colour work (with
+matugen); this picks the source and the light/dark mode.
+
+  archelon-theme                 pick one: Beacon's list of themes (or a menu from
+                                 fuzzel, wofi or rofi where the shell isn't running)
+  archelon-theme list            presets and the current theme
+  archelon-theme <preset>        e.g. crimson, ocean, forest
+  archelon-theme '#3b82f6'       any colour
+  archelon-theme wallpaper       colours from the wallpaper
+  archelon-theme dark|light|toggle
+  archelon-theme for-wallpaper PATH
+                                 the theme an Archelon wallpaper goes with (the shell runs
+                                 this when you pick one); your own pictures and colours
+                                 from the wallpaper are left alone
+
+Picking a colour also picks its Archelon wallpaper (each preset has one; any other colour
+gets the nearest in hue), unless you've set a wallpaper of your own, which is left alone.
+"""
+import colorsys
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PRESETS = {
+    "crimson":  ("#e11d48", "Crimson"),
+    "ember":    ("#f97316", "Ember"),
+    "amber":    ("#f59e0b", "Amber"),
+    "forest":   ("#22c55e", "Forest"),
+    "ocean":    ("#0ea5e9", "Ocean"),
+    "indigo":   ("#6366f1", "Indigo"),
+    "violet":   ("#a855f7", "Violet"),
+    "rose":     ("#ec4899", "Rose"),
+    "mono":     ("#94a3b8", "Mono"),
+    "grey":     ("#a3a3a3", "Grey"),
+    "white":    ("#f5f5f5", "White"),
+}
+# The grey themes differ by how light their wallpaper is (index.json "light", 0-1):
+# mono is near black, grey sits in the middle, white is pale.
+GREY_LIGHT = {"mono": 0.1, "grey": 0.5, "white": 0.75}
+WALLPAPER = "wallpaper"
+CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+SETTINGS = os.path.join(CONFIG, "dms", "settings.json")
+HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
+WALLS = "/usr/share/backgrounds/archelon"
+
+
+def load():
+    try:
+        with open(SETTINGS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data):
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(SETTINGS), prefix=".settings-")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, SETTINGS)
+
+
+def quiet(*cmd):
+    if shutil.which(cmd[0]):
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def current():
+    seed = load().get("matugenSeedColor", "")
+    if not seed:
+        return WALLPAPER
+    for name, (hexv, _) in PRESETS.items():
+        if hexv.lower() == seed.lower():
+            return name
+    return seed
+
+
+def apply_source(seed):
+    """seed: '#rrggbb', or '' for the wallpaper."""
+    data = load()
+    data["currentThemeName"] = "dynamic"
+    data["matugenSeedColor"] = seed
+    save(data)
+    # The shell watches its settings file and regenerates every app's colours from it
+    # (or does when it next starts).
+    quiet("archelon-shell", "ipc", "call", "theme", "getMode")
+
+
+def matching_wallpapers(seed, light=None):
+    """Archelon wallpapers whose accent suits the colour seed (index.json, built by
+    branding/wallpapers/make-index.py). light: how pale a grey theme's wallpaper is."""
+    try:
+        with open(os.path.join(WALLS, "index.json")) as f:
+            index = json.load(f)
+    except (OSError, ValueError):
+        return []
+    index = {k: v for k, v in index.items() if os.path.exists(os.path.join(WALLS, k))}
+    if not index:
+        return []
+    r, g, b = (int(seed[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.25:   # grey themes: the least colourful wallpapers, the nearest in lightness
+        grey = [k for k, x in index.items() if x["colourful"] < 0.03] \
+            or [min(index, key=lambda k: index[k]["colourful"])]
+        if light is None:
+            light = 0.1 if v < 0.8 else 0.7
+        gap = {k: abs(index[k].get("light", 0.1) - light) for k in grey}
+        best = min(gap.values())
+        return [k for k, d in gap.items() if d <= best + 0.1]
+    hue = h * 360
+    dist = {k: min(abs(v["hue"] - hue), 360 - abs(v["hue"] - hue))
+            for k, v in index.items() if v["colourful"] >= 0.03}   # grey ones have no real hue
+    if not dist:
+        return []
+    best = min(dist.values())
+    return [k for k, d in dist.items() if d <= best + 20]
+
+
+def assign_wallpaper(seed, light=None, preset=None):
+    """Switch to a wallpaper matching the theme. Returns its name, or None if the
+    current wallpaper already matches or is the user's own (not an Archelon one).
+    A preset has a wallpaper of its own (archelon-<preset>.png); any other colour gets
+    the nearest in hue."""
+    r = subprocess.run(["archelon-shell", "ipc", "call", "wallpaper", "get"], capture_output=True, text=True) \
+        if shutil.which("archelon-shell") else None
+    cur = r.stdout.strip() if r and r.returncode == 0 else ""
+    if cur and not cur.startswith(WALLS + "/"):
+        return None
+    own = f"archelon-{preset}.png"
+    choices = [own] if preset and os.path.exists(os.path.join(WALLS, own)) \
+        else matching_wallpapers(seed, light)
+    if not choices or os.path.basename(cur) in choices:
+        return None
+    pick = random.choice(choices)
+    quiet("archelon-shell", "ipc", "call", "wallpaper", "set", os.path.join(WALLS, pick))
+    return pick
+
+
+def theme_for_wallpaper(path):
+    """The preset an Archelon wallpaper goes with: its own (archelon-<preset>.png), or the
+    nearest by its index entry (the drawn ones: signal red; grey ones by lightness)."""
+    name = os.path.basename(path)
+    own = name[len("archelon-"):].rsplit(".", 1)[0] if name.startswith("archelon-") else ""
+    if own in PRESETS:
+        return own
+    try:
+        with open(os.path.join(WALLS, "index.json")) as f:
+            entry = json.load(f).get(name)
+    except (OSError, ValueError):
+        entry = None
+    if not entry:
+        return None
+    if entry.get("colourful", 0) < 0.03:
+        light = entry.get("light", 0.1)
+        return min(GREY_LIGHT, key=lambda k: abs(GREY_LIGHT[k] - light))
+
+    def hue(hexv):
+        r, g, b = (int(hexv[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return colorsys.rgb_to_hsv(r, g, b)[0] * 360
+
+    def gap(k):
+        d = abs(hue(PRESETS[k][0]) - entry["hue"])
+        return min(d, 360 - d)
+    return min((k for k in PRESETS if k not in GREY_LIGHT), key=gap)
+
+
+def follow_wallpaper(path):
+    """Picking an Archelon wallpaper recolours the desktop to go with it. Returns what it
+    did, or None (not an Archelon wallpaper, colours from the wallpaper, already set)."""
+    if not os.path.abspath(path).startswith(WALLS + "/"):
+        return None
+    cur = current()
+    if cur == WALLPAPER:
+        return None
+    preset = theme_for_wallpaper(path)
+    if not preset or preset == cur:
+        return None
+    apply_source(PRESETS[preset][0])
+    emit_hook("theme-set", preset)
+    return PRESETS[preset][1]
+
+
+def apply_mode(mode):
+    if mode == "toggle":
+        r = subprocess.run(["archelon-shell", "ipc", "call", "theme", "getMode"], capture_output=True, text=True)
+        mode = "light" if "dark" in r.stdout else "dark"
+    quiet("archelon-shell", "ipc", "call", "theme", mode)
+    # GTK3 apps (the file manager) and GTK4/libadwaita apps.
+    quiet("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme",
+          "adw-gtk3-dark" if mode == "dark" else "adw-gtk3")
+    quiet("gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
+          "prefer-dark" if mode == "dark" else "prefer-light")
+    return mode
+
+
+def notify(msg):
+    quiet("notify-send", "-a", "Theme", "-i", "preferences-desktop-theme", "Theme", msg)
+
+
+def set_theme(arg):
+    arg = arg.strip()
+    key = arg.lower()
+    if key in ("dark", "light", "toggle"):
+        mode = apply_mode(key)
+        return f"{mode.capitalize()} mode"
+    if key == WALLPAPER:
+        apply_source("")
+        return "Colours from your wallpaper"
+    if key in PRESETS:
+        hexv, label = PRESETS[key]
+    elif HEX.match(arg):
+        hexv = label = "#" + HEX.match(arg).group(1).lower()
+    else:
+        hexv = None
+    if hexv:
+        wall = assign_wallpaper(hexv, GREY_LIGHT.get(key), key if key in PRESETS else None)
+        apply_source(hexv)
+        return label + (f" · wallpaper {wall.rsplit('.', 1)[0].removeprefix('archelon-')}" if wall else "")
+    raise SystemExit(f"archelon-theme: unknown theme {arg!r} (try: archelon-theme list)")
+
+
+def menu_items():
+    cur = current()
+    items = [("wallpaper", "From wallpaper")]
+    items += [(k, label) for k, (_, label) in PRESETS.items()]
+    items += [("dark", "Dark mode"), ("light", "Light mode")]
+    return [(k, f"{label}{'  •' if k == cur else ''}") for k, label in items]
+
+
+def beacon_menu():
+    """Open Beacon on the themes (each is an entry of the Themes plugin). True if it did."""
+    if not shutil.which("archelon-shell"):
+        return False
+    for call in (["beacon", "plugin", "themes"], ["beacon", "search", "theme"]):   # search: shells before 0.10.13
+        r = subprocess.run(["archelon-shell", "ipc", "call", *call], capture_output=True, text=True)
+        if r.returncode == 0 and "not found" not in (r.stdout + r.stderr).lower() \
+                and "no such" not in (r.stdout + r.stderr).lower():
+            return True
+    return False
+
+
+def pick():
+    if beacon_menu():
+        return None   # Beacon sets the theme you choose there
+    items = menu_items()
+    shown = "\n".join(label for _, label in items)
+    for cmd in (["fuzzel", "--dmenu"], ["wofi", "--dmenu"], ["rofi", "-dmenu", "-p", "Theme"]):
+        if shutil.which(cmd[0]):
+            r = subprocess.run(cmd, input=shown, capture_output=True, text=True)
+            choice = r.stdout.strip()
+            break
+    else:
+        raise SystemExit("archelon-theme: no menu program found; pass a theme name instead")
+    for key, label in items:
+        if label == choice:
+            return key
+    return None
+
+
+def emit_hook(event, *args):
+    """Plugins' hooks for this event (archelon-plugin), in the background."""
+    import shutil, subprocess
+    if shutil.which("archelon-plugin"):
+        subprocess.Popen(["archelon-plugin", "emit", event, *args], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main(argv):
+    if len(argv) > 1 and argv[1] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if len(argv) > 1 and argv[1] == "list":
+        cur = current()
+        print(f"  {'wallpaper':10} {'':8} From wallpaper{'   <- current' if cur == WALLPAPER else ''}")
+        for k, (hexv, label) in PRESETS.items():
+            print(f"  {k:10} {hexv:8} {label}{'   <- current' if cur == k else ''}")
+        if cur not in PRESETS and cur != WALLPAPER:
+            print(f"  custom     {cur:8} <- current")
+        return 0
+    if len(argv) > 1 and argv[1] == "for-wallpaper":
+        if len(argv) < 3:
+            raise SystemExit("usage: archelon-theme for-wallpaper PATH")
+        done = follow_wallpaper(argv[2])
+        if done:
+            print(done)
+        return 0
+    if len(argv) > 1:
+        key = argv[1]
+    else:
+        key = pick()
+        if not key:
+            return 0
+    msg = set_theme(key)
+    emit_hook("theme-set", key)
+    notify(msg)
+    print(msg)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

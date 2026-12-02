@@ -1,0 +1,8 @@
+#!/bin/sh
+# For PAM (archelon-fingerprint): succeeds when the fingerprint should be skipped, which
+# makes PAM jump over pam_fprintd straight to the password. With the lid closed the
+# reader can't be touched, so waiting for it would only delay the password.
+for f in /proc/acpi/button/lid/*/state; do
+  grep -qs closed "$f" && exit 0
+done
+exit 1

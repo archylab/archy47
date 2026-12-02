@@ -1,0 +1,9 @@
+# Plugins to install, listed in Beacon › Plugins › Browse (archelon-plugin catalog).
+# Reviewed before they're added: each entry points at a git repository with a valid
+# plugin.toml at its root, pinned to a tag ("owner/repo#v1.0.0") once it has releases.
+#
+# [[plugin]]
+# id = "weather"
+# name = "Weather"
+# description = "The forecast where you are, in Beacon"
+# source = "someone/archelon-plugin-weather#v1.0.0"

@@ -1,0 +1,58 @@
+#!/bin/sh
+# Run once when the Archelon desktop starts (from ~/.config/hypr/user/autostart.lua).
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/archelon"
+
+# ~/Developer gets its wrench icon in Files (see the script).
+[ -x /usr/local/lib/archelon/developer-folder ] && /usr/local/lib/archelon/developer-folder 2>/dev/null
+
+# Wait (up to 30s) for Archelon Shell to answer.
+shell_up=0
+for _ in $(seq 1 30); do
+  archelon-shell ipc call settings get fontFamily >/dev/null 2>&1 && { shell_up=1; break; }
+  sleep 1
+done
+
+# Password dialogs for pkexec, so assistants (and you) can make approved system changes.
+# Archelon Shell shows them itself, in its own style. Only if the shell didn't come up,
+# fall back to hyprpolkitagent so pkexec still works.
+[ "$shell_up" = 1 ] || systemctl --user start hyprpolkitagent.service 2>/dev/null
+
+# Saved logins go to the keyring that unlocks at login (see the script). After the shell
+# is up, so its notice (sign in to your apps once more) has somewhere to show.
+[ -x /usr/local/lib/archelon/keyring-default ] && /usr/local/lib/archelon/keyring-default 2>/dev/null
+
+# Apps that start at login (~/.config/autostart, Settings › Apps & Agents): systemd
+# starts them with this target, which nothing else in a Hyprland session reaches. After
+# the shell, so tray apps find a tray.
+systemctl --user start xdg-desktop-autostart.target 2>/dev/null
+
+# Plugins: Beacon's index and shortcuts, then their login hooks.
+if command -v archelon-plugin >/dev/null 2>&1; then
+  archelon-plugin rebuild >/dev/null 2>&1
+  archelon-plugin emit login >/dev/null 2>&1 &
+fi
+
+# A fingerprint reader that can be set up: say so, once, after the shell is up.
+if [ "$shell_up" = 1 ] && [ ! -e "$state/fingerprint-offered" ] && [ -x /usr/local/bin/archelon-fingerprint ]; then
+  if /usr/local/bin/archelon-fingerprint offer >/dev/null 2>&1; then
+    notify-send -a Archelon -i fingerprint "Fingerprint reader found" \
+      "Unlock sudo, password dialogs and the lock screen with your finger: Fingerprint, in the launcher." 2>/dev/null
+  fi
+  mkdir -p "$state" && touch "$state/fingerprint-offered"
+fi
+
+# First login: the Archelon look (black panels, accent hairline, 2px corners, Agents panel).
+if [ "$shell_up" = 1 ] && [ ! -e "$state/style-set" ]; then
+  archelon-style agent >/dev/null 2>&1 && mkdir -p "$state" && touch "$state/style-set"
+fi
+
+# First login: an Archelon wallpaper.
+marker="$state/wallpaper-set"
+if [ "$shell_up" = 1 ] && [ ! -e "$marker" ]; then
+  current=$(archelon-shell ipc call wallpaper get 2>/dev/null)
+  if [ -z "$current" ]; then
+    archelon-shell ipc call wallpaper set /usr/share/backgrounds/archelon/archelon-ocean.png >/dev/null 2>&1
+  fi
+  mkdir -p "${marker%/*}" && touch "$marker"
+fi

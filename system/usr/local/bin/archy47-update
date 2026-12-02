@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Archy47 is now Archelon. An Archy47 install's own updater pulls this repo and then runs
+# this file from it, so it hands over to archelon-update, carrying the old variables'
+# values across. The first archelon-update run renames the rest of the system.
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+for v in DIR SUDO UPDATE_CONTINUED UPDATE_FROM URL SELF OS_RELEASE; do
+  old=ARCHY47_$v new=ARCHELON_$v
+  [[ -n ${!old:-} && -z ${!new:-} ]] && export "$new=${!old}"
+done
+exec "$here/archelon-update" "$@"

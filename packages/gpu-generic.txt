@@ -1,0 +1,3 @@
+# Any other display controller (virtual machines, older vendors): Mesa.
+mesa
+vulkan-swrast          # software Vulkan for apps that require it

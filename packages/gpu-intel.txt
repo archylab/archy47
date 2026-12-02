@@ -1,0 +1,6 @@
+# Intel integrated graphics: OpenGL, Vulkan, VA-API video decode.
+mesa
+lib32-mesa
+vulkan-intel
+lib32-vulkan-intel
+intel-media-driver

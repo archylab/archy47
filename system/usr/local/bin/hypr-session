@@ -1,0 +1,29 @@
+#!/bin/sh
+# Archelon session launcher, started by greetd.
+#
+# GPUs: Hyprland picks them itself (set AQ_DRM_DEVICES to choose).
+
+# Tools installed into your home (Claude Code, Grok, Antigravity) live here.
+PATH="$HOME/.local/bin:$HOME/.grok/bin:$PATH"
+export PATH
+
+# Software cursor where the hardware cursor plane can't be trusted: virtual GPUs, and
+# nouveau driving an older NVIDIA card (the pointer often doesn't show at all).
+soft_cursor=0
+systemd-detect-virt -q && soft_cursor=1
+for dev in /sys/bus/pci/drivers/nouveau/0000:*; do [ -e "$dev" ] && soft_cursor=1; done
+[ "$soft_cursor" = 1 ] && export HYPRLAND_NO_HW_CURSOR=1
+
+# NVIDIA driver loaded: GTK 4 renders with GL rather than Vulkan. Its Vulkan renderer can
+# choose another GPU than Hyprland's and then draws blank windows. Set GSK_RENDERER
+# yourself to override.
+if [ -d /sys/module/nvidia ]; then : "${GSK_RENDERER:=gl}"; export GSK_RENDERER; fi
+
+# One file picker, Archelon's: GTK apps (and Firefox, Chrome, Electron) ask the desktop
+# portal for files instead of opening GTK's own dialog. Qt apps are told the same in
+# qt6ct's settings (the shell writes them).
+export GTK_USE_PORTAL=1
+case ",${GDK_DEBUG:-}," in *,portals,*) ;; *) export GDK_DEBUG="${GDK_DEBUG:+$GDK_DEBUG,}portals" ;; esac
+
+command -v start-hyprland >/dev/null && exec start-hyprland
+exec Hyprland

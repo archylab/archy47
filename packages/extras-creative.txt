@@ -1,0 +1,5 @@
+# Extras: creative apps. Opt in with --with=creative.
+obs-studio
+kdenlive
+pinta
+kooha                  # screen recorder

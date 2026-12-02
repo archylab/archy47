@@ -1,0 +1,585 @@
+#!/usr/bin/env bash
+# Bring this Archelon install up to date:
+#   1. move the Archelon repo it was installed from to the newest signed release (or pull
+#      main, on a checkout that follows it; see --follow)
+#   2. upgrade the whole system (pacman -Syu)
+#   3. run the migrations (the repo's migrations/) this machine hasn't run yet, oldest first
+#
+#   archelon-update              update
+#   archelon-update --dry-run    show what it would do, change nothing (it does fetch)
+#
+# Options:
+#   --no-pull      use the repo as it is
+#   --no-upgrade   skip pacman -Syu
+#   --status       print where this computer stands, as JSON (version, commit, how far
+#                  behind the repo, fixes to apply); changes nothing (Settings reads it)
+#   --auto on|off  update automatically: every hour, take a new release, apply its fixes
+#                  (a systemd user timer; packages are left to you)
+#   --follow releases|main
+#                  what to follow: signed releases (the default: each one's signature is
+#                  checked against a key this computer already trusts) or the main branch
+#                  (the newest work, unsigned; a checkout run through distro-dev does this)
+#
+# It also rebuilds Archelon Shell when the shell's sources changed. Root steps ask for
+# your password: sudo in a terminal, a password dialog (pkexec) otherwise. Output goes
+# to ~/.cache/archelon/update-<date>.log.
+set -Eeuo pipefail
+
+DRY_RUN=0 PULL=1 UPGRADE=1 STATUS=0 AUTO="" BACKGROUND=0 FOLLOW=""
+usage() { sed -n '2,/^set -Eeuo/{/^set/d;s/^# \{0,1\}//;p}' "$0"; }
+while (($#)); do
+  case $1 in
+    --dry-run)    DRY_RUN=1 ;;
+    --no-pull)    PULL=0 ;;
+    --no-upgrade) UPGRADE=0 ;;
+    --status)     STATUS=1 ;;
+    --auto)       AUTO=${2:-}; shift ;;
+    --auto=*)     AUTO=${1#*=} ;;
+    --follow)     FOLLOW=${2:-}; shift ;;
+    --follow=*)   FOLLOW=${1#*=} ;;
+    --background) BACKGROUND=1 ;;   # from the timer: say what changed in a notification
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "archelon-update: unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+((EUID != 0)) || { echo "archelon-update: run it as your normal user, not root" >&2; exit 1; }
+
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/archelon
+
+# The repo this install came from: $ARCHELON_DIR, the checkout this script lives in, the
+# one the installer recorded, or where get.sh, install-to-disk.sh and the VM test put it.
+find_repo() {
+  local self d
+  self=$(readlink -f "${BASH_SOURCE[0]}")
+  for d in "${ARCHELON_DIR:-}" "${self%/system/usr/local/bin/*}" "$(cat "$STATE_DIR/repo" 2>/dev/null)" \
+           "$HOME/.local/share/archelon" "$HOME/Developer/archelon-linux" "$HOME/archelon" \
+           "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/archy47/repo" 2>/dev/null)" \
+           "$HOME/.local/share/archy47" "$HOME/Developer/archy47" "$HOME/archy47"; do   # before the rename
+    [[ -n $d && -f $d/install.sh && -f $d/lib/common.sh ]] && { (cd "$d" && pwd); return 0; }
+  done
+  return 1
+}
+ARCHELON_ROOT=$(find_repo) || {
+  echo "archelon-update: can't find the Archelon repo; set ARCHELON_DIR=/path/to/archelon" >&2
+  exit 1
+}
+export ARCHELON_ROOT DRY_RUN
+ARCHELON_URL=${ARCHELON_URL:-https://github.com/getarchelon/archelon-linux}
+
+# ---- update automatically (a systemd user timer) ----------------------------------
+UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+auto_enabled() { systemctl --user is-enabled archelon-update.timer >/dev/null 2>&1; }
+set_auto() {
+  local exe=/usr/local/bin/archelon-update
+  [[ -x $exe ]] || exe=$(readlink -f "$0")
+  case $1 in
+    on)
+      mkdir -p "$UNITS"
+      printf '%s\n' "[Unit]" "Description=Keep Archelon in step with its repo (archelon-update)" "" \
+        "[Service]" "Type=oneshot" "ExecStart=$exe --no-upgrade --background" > "$UNITS/archelon-update.service"
+      printf '%s\n' "[Unit]" "Description=Update Archelon every hour" "" \
+        "[Timer]" "OnStartupSec=3min" "OnUnitActiveSec=1h" "" "[Install]" "WantedBy=timers.target" \
+        > "$UNITS/archelon-update.timer"
+      systemctl --user daemon-reload
+      systemctl --user enable --now archelon-update.timer >/dev/null 2>&1
+      echo "Archelon now updates itself every hour (archelon-update --auto off to stop)." ;;
+    off)
+      systemctl --user disable --now archelon-update.timer >/dev/null 2>&1 || true
+      rm -f "$UNITS/archelon-update.service" "$UNITS/archelon-update.timer"
+      systemctl --user daemon-reload
+      echo "Archelon no longer updates itself; run archelon-update (or Update in the launcher)." ;;
+    *) echo "archelon-update: --auto takes on or off" >&2; exit 2 ;;
+  esac
+}
+if [[ -n $AUTO ]]; then set_auto "$AUTO"; exit 0; fi
+if [[ -n $FOLLOW ]]; then
+  case $FOLLOW in
+    releases|main) mkdir -p "$STATE_DIR" && echo "$FOLLOW" > "$STATE_DIR/follow"
+                   echo "archelon-update now follows $( [[ $FOLLOW = main ]] && echo "the main branch (unsigned)" || echo "signed releases")." ;;
+    *) echo "archelon-update: --follow takes releases or main" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
+# Following signed releases (older repos don't have it: they follow main).
+if [[ -f $ARCHELON_ROOT/lib/releases.sh ]]; then
+  # shellcheck source=lib/releases.sh
+  source "$ARCHELON_ROOT/lib/releases.sh"
+  MODE=$(follow_mode)
+else
+  MODE=main
+fi
+
+# ---- where this computer stands, for Settings (no root, no changes) -----------------
+print_status() {
+  local r=$ARCHELON_ROOT version commit installed behind=-1 latest="" pending=0 auto=false needed=false
+  local warning="" target signers
+  version=$(<"$r/VERSION")
+  commit=$(git -C "$r" rev-parse --short HEAD 2>/dev/null || echo none)
+  installed=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "${ARCHELON_OS_RELEASE:-/usr/share/archelon/os-release}" 2>/dev/null || true)
+  if [[ $MODE = releases ]]; then
+    if [[ -d $r/.git ]] && timeout 20 git -C "$r" fetch -q --tags --force origin 2>/dev/null; then
+      signers=$(trusted_signers "$r")
+      if target=$(release_target "$r" "$version" "$signers" 2>/dev/null); then
+        behind=0
+        if [[ -n $target ]]; then
+          latest=${target%% *}; latest=${latest#v}
+          behind=$(git -C "$r" rev-list --count "HEAD..${target%% *}" 2>/dev/null || echo 1)
+        fi
+      else
+        warning="the newest release isn't signed by a key this computer trusts"
+      fi
+      rm -f "$signers"
+    elif [[ ! -d $r/.git ]]; then
+      # A copy without git history (installed from the USB image) can't fetch, so ask the
+      # server which releases there are. The update itself turns the copy into a checkout
+      # and checks the release's signature before moving to it.
+      local newest
+      newest=$(timeout 20 git ls-remote --tags --refs "$ARCHELON_URL.git" 'v*' 2>/dev/null \
+        | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V | tail -n 1)
+      behind=0
+      if [[ -n $newest && $newest != "$version" \
+            && $(printf '%s\n%s\n' "$version" "$newest" | sort -V | tail -n 1) == "$newest" ]]; then
+        latest=$newest behind=1
+      fi
+    fi
+  elif [[ -d $r/.git ]] && timeout 20 git -C "$r" fetch -q 2>/dev/null \
+     && git -C "$r" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    behind=$(git -C "$r" rev-list --count "HEAD..@{u}")
+    latest=$(git -C "$r" show '@{u}:VERSION' 2>/dev/null || true)
+  fi
+  if [[ -f $r/lib/migrations.sh ]]; then
+    # shellcheck source=lib/migrations.sh
+    pending=$( (source "$r/lib/migrations.sh"; migration_pending | wc -l) 2>/dev/null || echo 0)
+  fi
+  auto_enabled && auto=true
+  { ((behind > 0 || pending > 0)) || [[ $installed != "$version" ]]; } && needed=true
+  printf '{"version":"%s","commit":"%s","system":"%s","latest":"%s","behind":%d,"pending":%d,"needed":%s,"auto":%s,"repo":"%s","notesUrl":"%s","follow":"%s","warning":"%s"}\n' \
+    "$version" "$commit" "$installed" "${latest:-$version}" "$behind" "$pending" "$needed" "$auto" "$r" \
+    "$ARCHELON_URL/releases/tag/v${latest:-$version}" "$MODE" "$warning"
+}
+if ((STATUS)); then print_status; exit 0; fi
+
+ARCHELON_LOG=${XDG_CACHE_HOME:-$HOME/.cache}/archelon/update-$(date +%Y%m%d-%H%M%S).log
+# shellcheck source=lib/common.sh
+source "$ARCHELON_ROOT/lib/common.sh"
+[[ -f $ARCHELON_ROOT/lib/migrations.sh ]] \
+  || die "the repo in ${ARCHELON_ROOT/#$HOME/\~} is older than archelon-update; run its install.sh, or pull it"
+# shellcheck source=lib/migrations.sh
+source "$ARCHELON_ROOT/lib/migrations.sh"
+# shellcheck source=steps/70-branding.sh
+source "$ARCHELON_ROOT/steps/70-branding.sh"   # write_os_release, installed_version
+
+# One update at a time. A pid file rather than flock: background children (git's
+# auto-gc, gpg-agent) would inherit a lock fd and hold it. exec keeps the pid, so the
+# re-run after a pull still owns it.
+LOCK=$STATE_DIR/update.pid
+if [[ $DRY_RUN = 0 ]]; then
+  mkdir -p "$STATE_DIR"
+  pid=$(cat "$LOCK" 2>/dev/null || true)
+  if [[ -n $pid && $pid != "$$" ]] && kill -0 "$pid" 2>/dev/null; then
+    die "another archelon-update is running (pid $pid)"
+  fi
+  echo "$$" > "$LOCK"
+  trap '_cleanup; rm -f "$LOCK"' EXIT
+fi
+
+same_file() { [[ -f $1 && -f $2 && $(sha256sum < "$1") = "$(sha256sum < "$2")" ]]; }
+
+# Root: sudo when there's a terminal to type the password into, else a polkit dialog.
+if [[ -n ${ARCHELON_SUDO:-} ]]; then :
+elif [[ -t 0 ]] && has_cmd sudo; then ARCHELON_SUDO=sudo
+elif has_cmd pkexec; then ARCHELON_SUDO=pkexec
+else ARCHELON_SUDO=sudo
+fi
+export ARCHELON_SUDO
+SUDO_READY=0
+root_ready() {
+  [[ $DRY_RUN = 1 || $ARCHELON_SUDO != sudo || $SUDO_READY = 1 ]] && return 0
+  if ! sudo -n true 2>/dev/null; then
+    spin_stop
+    sudo -v -p "$(printf '  %s?%s  Your password, for the system upgrade: ' "$C_ACC" "$C_OFF")" || die "sudo failed"
+  fi
+  # Keep sudo alive for the rest of the run.
+  while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
+  SUDO_READY=1
+}
+
+# ---- 1. the repo ---------------------------------------------------------------
+# "v0.1.0 (1a2b3c4)": the release and the exact commit.
+describe() {
+  local commit
+  commit=$(git -C "$ARCHELON_ROOT" rev-parse --short HEAD 2>/dev/null) || commit="no git history"
+  printf 'v%s (%s)' "$(<"$ARCHELON_ROOT/VERSION")" "$commit"
+}
+
+pull_repo() {
+  if [[ $MODE = releases ]]; then pull_release; else pull_main; fi
+}
+
+# Move to the newest release, once its signature checks out (lib/releases.sh).
+pull_release() {
+  step "Archelon"
+  local r=$ARCHELON_ROOT old_version target tag how signers err fresh=0
+  old_version=$(<"$r/VERSION")
+  if [[ ! -d $r/.git ]]; then
+    # A copy without git history (USB image, install-to-disk, VM test): make it a
+    # checkout of the real repo in place, which keeps untracked files like prebuilt/.
+    fresh=1
+    if [[ $DRY_RUN = 1 ]]; then
+      info "[dry-run] would turn ${r/#$HOME/\~} into a git checkout of $ARCHELON_URL, on its newest signed release"
+      ok "not a git checkout yet"
+      return 0
+    fi
+    run git -C "$r" init -q
+    run git -C "$r" remote add origin "$ARCHELON_URL.git"
+  fi
+  if ! run git -C "$r" fetch -q --tags --force origin; then
+    warn "couldn't fetch $ARCHELON_URL; using the copy in ${r/#$HOME/\~} as it is"
+    ((fresh)) && rm -rf "$r/.git"
+    return 0
+  fi
+  signers=$(trusted_signers "$r")
+  err=$(mktemp)
+  if ! target=$(release_target "$r" "$old_version" "$signers" 2>"$err"); then
+    warn "not moving to the newest release: $(cat "$err")"
+    warn "this computer stays on v$old_version; report it: $ARCHELON_URL/security/advisories/new"
+    rm -f "$signers" "$err"
+    ((fresh)) && rm -rf "$r/.git"
+    ok "$(describe), kept"
+    return 0
+  fi
+  rm -f "$err"
+  if [[ -z $target ]]; then
+    # Nothing newer. A fresh copy still becomes a checkout of its own release.
+    if ((fresh)); then
+      if git -C "$r" rev-parse -q --verify "refs/tags/v$old_version" >/dev/null \
+         && { [[ ! -s $signers ]] || verify_release "$r" "v$old_version" "$signers" >/dev/null; } \
+         && run git -C "$r" checkout -q -f --detach "v$old_version" && run git -C "$r" clean -fdq; then
+        ok "$(describe), now a git checkout"
+      else
+        rm -rf "$r/.git"
+        ok "v$old_version, up to date"
+      fi
+    else
+      ok "$(describe), up to date"
+    fi
+    rm -f "$signers"
+    return 0
+  fi
+  rm -f "$signers"
+  read -r tag how <<<"$target"
+  [[ $how = first-key ]] && info "trusting Archelon's release key for the first time (it comes with $tag)"
+  if [[ $DRY_RUN = 1 ]]; then
+    if git -C "$r" rev-parse -q --verify HEAD >/dev/null; then
+      INCOMING=$(git -C "$r" rev-list --count "HEAD..$tag")
+      NEW_MIGRATIONS=$(git -C "$r" diff --name-only --diff-filter=A HEAD "$tag" -- migrations/ \
+                       | sed -n 's|^migrations/\([0-9][^/]*\)\.sh$|\1|p')
+    fi
+    info "[dry-run] would move ${r/#$HOME/\~} to $tag (signature checked)"
+    ok "v$old_version -> ${tag#v}"
+    return 0
+  fi
+  if ((fresh)); then
+    run git -C "$r" checkout -q -f --detach "$tag" && run git -C "$r" clean -fdq
+  elif ! run git -C "$r" checkout -q --detach "$tag"; then
+    warn "couldn't move ${r/#$HOME/\~} to $tag (local changes?); using it as it is"
+    return 0
+  fi
+  ok "v$old_version -> $(describe), signature checked"
+}
+
+# Follow the main branch: pull it (unsigned; for checkouts that develop Archelon).
+pull_main() {
+  step "Archelon"
+  local r=$ARCHELON_ROOT before after old_version new_version
+  if [[ ! -d $r/.git ]]; then
+    # A copy without git history (USB image, install-to-disk, VM test): make it a
+    # checkout of the real repo in place, which keeps untracked files like prebuilt/.
+    if [[ $DRY_RUN = 1 ]]; then
+      info "[dry-run] would turn ${r/#$HOME/\~} into a git checkout of $ARCHELON_URL"
+      ok "not a git checkout yet"
+      return 0
+    fi
+    run git -C "$r" init -q
+    run git -C "$r" remote add origin "$ARCHELON_URL.git"
+    # clean: drop files the release doesn't have (they'd block later pulls); ignored
+    # ones like prebuilt/ stay.
+    if run git -C "$r" fetch -q --depth 1 origin main && run git -C "$r" checkout -q -f -B main origin/main \
+       && run git -C "$r" clean -fdq; then
+      ok "$(describe), now a git checkout"
+    else
+      rm -rf "$r/.git"
+      warn "couldn't fetch $ARCHELON_URL; using the copy in ${r/#$HOME/\~} as it is"
+    fi
+    return 0
+  fi
+  before=$(git -C "$r" rev-parse HEAD)
+  if [[ $DRY_RUN = 1 ]]; then
+    if git -C "$r" fetch -q 2>>"$LOG" && git -C "$r" rev-parse -q --verify '@{u}' >/dev/null; then
+      INCOMING=$(git -C "$r" rev-list --count "HEAD..@{u}")
+      old_version=$(<"$r/VERSION")
+      new_version=$(git -C "$r" show '@{u}:VERSION' 2>/dev/null || echo "$old_version")
+      NEW_MIGRATIONS=$(git -C "$r" diff --name-only --diff-filter=A HEAD '@{u}' -- migrations/ \
+                       | sed -n 's|^migrations/\([0-9][^/]*\)\.sh$|\1|p')
+      info "[dry-run] would pull $INCOMING new commit(s) into ${r/#$HOME/\~}"
+      if [[ $new_version != "$old_version" ]]; then
+        ok "v$old_version -> v$new_version, $INCOMING new commit(s)"
+      else
+        ok "$(describe), $INCOMING new commit(s)"
+      fi
+    else
+      ok "couldn't fetch; would use the repo as it is"
+    fi
+    return 0
+  fi
+  old_version=$(<"$r/VERSION")
+  # Coming from a release (a detached checkout): back onto main first.
+  if ! git -C "$r" symbolic-ref -q HEAD >/dev/null; then
+    if ! { run git -C "$r" fetch -q origin main \
+           && { run git -C "$r" checkout -q main 2>/dev/null || run git -C "$r" checkout -q -b main --track origin/main; }; }; then
+      warn "couldn't switch ${r/#$HOME/\~} back to main"
+    fi
+  fi
+  if ! run git -C "$r" pull -q --ff-only; then
+    warn "couldn't pull ${r/#$HOME/\~} (offline, or local changes); using it as it is"
+    return 0
+  fi
+  after=$(git -C "$r" rev-parse HEAD)
+  new_version=$(<"$r/VERSION")
+  if [[ $before = "$after" ]]; then
+    ok "$(describe), up to date"
+  elif [[ $new_version != "$old_version" ]]; then
+    ok "v$old_version -> $(describe), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
+  else
+    ok "$(describe), $(git -C "$r" rev-list --count "$before..$after") new commit(s)"
+  fi
+}
+
+# ---- 2. the system -----------------------------------------------------------------
+# Firmware (BIOS, Secure Boot lists, docks, SSDs) is updated with fwupd, which needs a
+# restart and sometimes a power cable, so it's only pointed out here, never run. The
+# list is kept fresh by fwupd-refresh.timer; no network is used here.
+firmware_note() {
+  [[ $DRY_RUN = 1 ]] && return 0
+  has_cmd fwupdmgr || return 0
+  local n
+  n=$(timeout 30 fwupdmgr get-updates --json --no-unreported-check --no-metadata-check 2>/dev/null \
+      | python3 -I -c 'import json,sys; print(sum(len(d.get("Releases",[])[:1]) for d in json.load(sys.stdin).get("Devices",[])))' 2>/dev/null) || return 0
+  [[ $n =~ ^[0-9]+$ ]] && ((n > 0)) || return 0
+  step "Firmware"
+  ok "$n firmware update(s) available: fwupdmgr update (some need a restart)"
+}
+
+upgrade_system() {
+  step "System upgrade"
+  local cmd=(pacman -Syu)
+  if [[ $DRY_RUN = 1 ]]; then
+    run "$ARCHELON_SUDO" "${cmd[@]}"
+    if has_cmd checkupdates; then
+      ok "$(checkupdates 2>/dev/null | wc -l) package(s) to upgrade"
+    else
+      ok "would upgrade every package"
+    fi
+    return 0
+  fi
+  root_ready
+  if [[ -t 0 && $ARCHELON_SUDO = sudo ]]; then
+    # In a terminal: pacman shows its list and asks, as usual.
+    spin_stop
+    printf '\n'
+    sudo "${cmd[@]}" || die "pacman -Syu failed"
+    printf '\n'
+  else
+    STEP_TITLE="System upgrade (pacman -Syu)"
+    as_root "${cmd[@]}" --noconfirm || die "pacman -Syu failed"
+  fi
+  ok "packages up to date"
+}
+
+# ---- 3. migrations -------------------------------------------------------------------
+take_snapshot() {
+  [[ -f /etc/snapper/configs/root ]] && has_cmd snapper || return 0
+  root_ready
+  if as_root snapper -c root create -t single -c number -d "$1"; then
+    info "snapshot taken ($1); archelon-rollback lists them"
+  else
+    warn "couldn't take a snapshot; carrying on"
+  fi
+}
+
+run_migrations() {
+  step "Migrations"
+  local pending n done=0
+  mapfile -t pending < <(migration_pending)
+  if [[ $DRY_RUN = 1 ]]; then
+    for n in "${pending[@]}"; do info "[dry-run] would run $n ($(migration_scope "$n"))"; done
+    for n in ${NEW_MIGRATIONS:-}; do
+      [[ -f $MIGRATIONS_DIR/$n.sh ]] || info "[dry-run] would run $n (arrives with the pull)"
+    done
+    local total=$((${#pending[@]} + $(wc -w <<<"${NEW_MIGRATIONS:-}")))
+    ok "$( ((total)) && echo "$total to run" || echo "none to run")"
+    return 0
+  fi
+  if ((${#pending[@]} == 0)); then
+    ok "none to run"
+    return 0
+  fi
+  spin_stop
+  # On a btrfs install with snapper (the USB image's), a snapshot first, so the system's
+  # fixes can be rolled back with archelon-rollback. Package changes get their own
+  # snapshots from snap-pac.
+  for n in "${pending[@]}"; do
+    if [[ $(migration_scope "$n") = system ]]; then take_snapshot "before Archelon's fixes ($(describe))"; break; fi
+  done
+  for n in "${pending[@]}"; do
+    [[ $(migration_scope "$n") = system ]] && root_ready
+    run_migration "$n"
+    ((MIGRATION_STATUS == 0)) || die "migration $n failed (exit $MIGRATION_STATUS); nothing after it ran. Fix it and run archelon-update again"
+    mark_migrations "$n"
+    ok "$n"
+    done=$((done + 1))
+  done
+  log "$done migration(s) applied"
+}
+
+# Keep /usr/local/bin/archelon-update itself current (and install it on machines from
+# before it existed, when this ran from the repo).
+refresh_self() {
+  local src=$ARCHELON_ROOT/system/usr/local/bin/archelon-update dest=${ARCHELON_SELF:-/usr/local/bin/archelon-update}
+  [[ -f $src ]] || return 0
+  same_file "$src" "$dest" && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would install $dest from the repo"
+    return 0
+  fi
+  root_ready
+  install_root_file system/usr/local/bin/archelon-update "$dest" 755 || warn "couldn't update $dest"
+}
+
+# Archelon Shell, rebuilt when its sources change (the installer builds it once). On a
+# machine running from a checkout through tools/distro-dev, distro-dev keeps everything
+# linked to the repo instead: config, commands, launcher entries and the shell.
+distro_dev_active() {
+  [[ $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/distro-dev/active" 2>/dev/null) = archelon \
+     && -x $ARCHELON_ROOT/tools/distro-dev ]]
+}
+
+shell_key() {
+  "$ARCHELON_ROOT/shell/key.sh"
+}
+
+refresh_shell() {
+  local dest=/usr/share/archelon/shell key tmp
+  if distro_dev_active; then
+    if [[ $DRY_RUN = 1 ]]; then
+      info "[dry-run] would run distro-dev sync archelon (links, shell)"
+      return 0
+    fi
+    step "Links to the repo"
+    run "$ARCHELON_ROOT/tools/distro-dev" sync archelon || warn "distro-dev sync failed; see $LOG"
+    ok "config, commands and shell follow ${ARCHELON_ROOT/#$HOME/\~}"
+    return 0
+  fi
+  # Built when missing too on an Archelon machine: since dms (dux-shell) went, there is no
+  # other shell to fall back to.
+  [[ (-d $dest || -x /usr/local/bin/archelon-shell) && -x $ARCHELON_ROOT/shell/build.sh ]] || return 0
+  key=$(shell_key)
+  [[ $(cat "$STATE_DIR/shell.key" 2>/dev/null) = "$key" ]] && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would rebuild Archelon Shell into $dest"
+    return 0
+  fi
+  step "Archelon Shell"
+  tmp=$(mktemp -d)
+  if ! run "$ARCHELON_ROOT/shell/build.sh" "$tmp/shell"; then
+    rm -rf "$tmp"
+    warn "couldn't rebuild Archelon Shell (see the log); keeping the one installed"
+    return 0
+  fi
+  root_ready
+  # shellcheck disable=SC2016  # expanded by the root shell
+  as_root sh -c 'rm -rf "$1" && cp -r "$2" "$1"' sh "$dest" "$tmp/shell"
+  rm -rf "$tmp"
+  echo "$key" > "$STATE_DIR/shell.key"
+  # A running shell is restarted, or the old one stays in memory. Before Archelon ran
+  # Quickshell itself, dms started it ("dms run -c ..."); archelon-shell restart stops that too.
+  # Quickshell's own list, not the command line: one it relaunched after a crash is a bare
+  # /usr/bin/quickshell. The shell doesn't reload itself (shell.qml), so this restart is
+  # what puts the new one on screen.
+  if quickshell list -p "$dest" 2>/dev/null | grep -q '^Instance' \
+     || pgrep -u "$(id -u)" -f "(quickshell|qs) .*-p $dest|dms run" >/dev/null 2>&1; then
+    archelon-shell restart >/dev/null 2>&1 || warn "couldn't restart the shell; log out and back in"
+    ok "rebuilt and restarted"
+  else
+    ok "rebuilt"
+  fi
+}
+
+# A new release: /etc/os-release gets its version (one root step, only when it changed).
+refresh_version() {
+  local want have
+  declare -F installed_version >/dev/null || return 0   # a repo from before versioned updates
+  want=$(<"$ARCHELON_ROOT/VERSION")
+  have=$(installed_version)
+  [[ $have = "$want" ]] && return 0
+  if [[ $DRY_RUN = 1 ]]; then
+    info "[dry-run] would set os-release to Archelon $want (now: ${have:-none})"
+    return 0
+  fi
+  root_ready
+  write_os_release
+  ok "os-release: Archelon $want"
+}
+
+main() {
+  if [[ -z ${ARCHELON_UPDATE_CONTINUED:-} ]]; then
+    printf '\n  %sArchelon update%s  %s%s%s\n\n' "$C_B" "$C_OFF" "$C_DIM" "${ARCHELON_ROOT/#$HOME/\~}" "$C_OFF"
+    [[ $DRY_RUN = 1 ]] && printf '  %sDry run: shows every step, changes nothing.%s\n' "$C_DIM" "$C_OFF"
+  fi
+  INCOMING=0 NEW_MIGRATIONS=""
+  local start_commit
+  start_commit=${ARCHELON_UPDATE_FROM:-$(git -C "$ARCHELON_ROOT" rev-parse --short HEAD 2>/dev/null || true)}
+  # Old logs go: an hourly automatic update would otherwise keep one per run forever.
+  if [[ $DRY_RUN = 0 ]]; then
+    find "$LOG_DIR" -maxdepth 1 -name 'update-*.log' -mtime +14 -delete 2>/dev/null || true
+  fi
+  if ((PULL)); then
+    pull_repo
+    # Carry on with the updater and migrations from the repo just pulled.
+    local next=$ARCHELON_ROOT/system/usr/local/bin/archelon-update
+    if [[ $DRY_RUN = 0 && -x $next ]] && ! same_file "$next" "$(readlink -f "$0")"; then
+      spin_stop
+      local args=(--no-pull)
+      ((UPGRADE)) || args+=(--no-upgrade)
+      ((BACKGROUND)) && args+=(--background)
+      ARCHELON_DIR=$ARCHELON_ROOT ARCHELON_UPDATE_CONTINUED=1 ARCHELON_UPDATE_FROM=$start_commit exec "$next" "${args[@]}"
+    fi
+  fi
+  ((UPGRADE)) && upgrade_system
+  run_migrations
+  firmware_note
+  # Plugins: Beacon's index and shortcuts for this version, then their post-update hooks.
+  if has_cmd archelon-plugin && [[ $DRY_RUN = 0 ]]; then
+    archelon-plugin rebuild >/dev/null 2>&1 || true
+    (archelon-plugin emit post-update "$(cat "$ARCHELON_ROOT/VERSION" 2>/dev/null)" >/dev/null 2>&1 &)
+  fi
+  # The shell last: restarting it takes its password dialog (the polkit agent) away for a
+  # moment, and the two steps before it may need one.
+  refresh_version
+  refresh_self
+  refresh_shell
+  [[ $STEP_OPEN = 1 ]] && ok ""
+  # From the timer: a notification when this computer moved on, else nothing.
+  if ((BACKGROUND)) && [[ $DRY_RUN = 0 ]] && has_cmd notify-send \
+     && [[ $(git -C "$ARCHELON_ROOT" rev-parse --short HEAD 2>/dev/null) != "$start_commit" ]]; then
+    notify-send -a Archelon -i system-software-update "Archelon updated" "Now $(describe)." || true
+  fi
+  if [[ $DRY_RUN = 1 ]]; then
+    printf '\n  Dry run finished. Nothing was changed.\n\n'
+  else
+    printf '\n  %s%sArchelon %s is up to date.%s %sLog: %s%s\n\n' "$C_ACC" "$C_B" "$(describe)" "$C_OFF" "$C_DIM" "$LOG" "$C_OFF"
+  fi
+}
+
+main

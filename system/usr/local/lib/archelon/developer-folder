@@ -1,0 +1,66 @@
+#!/bin/sh
+# ~/Developer gets a folder icon with a wrench in Files (COSMIC Files), like Music and
+# Downloads have theirs (and like Developer has a hammer on a Mac).
+#
+# COSMIC Files only gives special icons to the standard folders (~/.config/user-dirs.dirs)
+# and has no way to set one for any other folder. Archelon doesn't use the "Public share"
+# folder, so that slot goes to ~/Developer, and its icon (folder-publicshare) becomes a
+# folder with a wrench, for this user only (~/.local/share/icons). Nothing happens
+# without a ~/Developer, or if you've pointed Public share somewhere of your own.
+# Run at login by archelon-session; safe to run again.
+set -eu
+dev=$HOME/Developer
+[ -d "$dev" ] || exit 0
+
+dirs=${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs
+current=$(sed -n 's/^XDG_PUBLICSHARE_DIR="\(.*\)"$/\1/p' "$dirs" 2>/dev/null | sed "s|^\$HOME|$HOME|")
+case $current in
+  "" | "$HOME/Public" | "$HOME" | "$dev") ;;
+  *) exit 0 ;;   # yours: leave it
+esac
+if [ "$current" != "$dev" ]; then
+  if command -v xdg-user-dirs-update >/dev/null 2>&1; then
+    xdg-user-dirs-update --set PUBLICSHARE "$dev"
+  else
+    mkdir -p "${dirs%/*}"
+    if grep -q '^XDG_PUBLICSHARE_DIR=' "$dirs" 2>/dev/null; then
+      # shellcheck disable=SC2016  # $HOME stays literal, as user-dirs.dirs wants
+      sed -i 's|^XDG_PUBLICSHARE_DIR=.*|XDG_PUBLICSHARE_DIR="$HOME/Developer"|' "$dirs"
+    else
+      # shellcheck disable=SC2016
+      echo 'XDG_PUBLICSHARE_DIR="$HOME/Developer"' >> "$dirs"
+    fi
+  fi
+  # An empty ~/Public is left over; tidy it away.
+  rmdir "$HOME/Public" 2>/dev/null || true
+fi
+
+# The icons, in the COSMIC style (a grey folder, a white glyph). The wrench is
+# Material Symbols' "build" (Apache 2.0).
+icons=${XDG_DATA_HOME:-$HOME/.local/share}/icons/Cosmic/scalable/places
+mkdir -p "$icons"
+cat > "$icons/folder-publicshare.svg.tmp" <<'SVG'
+<svg width="256" height="256" fill="none" version="1.1" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="front" x1="248" x2="40.837" y1="72" y2="253.48" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#979FAD" offset="0"/>
+   <stop stop-color="#808080" offset="1"/>
+  </linearGradient>
+  <linearGradient id="back" x1="121" x2="121" y1="72.5" y2="40" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#484848" offset="0"/>
+   <stop stop-color="#636363" offset="1"/>
+  </linearGradient>
+ </defs>
+ <path d="m8 56c0-8.8366 7.1634-16 16-16h71.797c3.3814 0 6.6759 1.0713 9.4109 3.0602l13.584 9.8796c2.735 1.9889 6.029 3.0602 9.411 3.0602h103.8c8.837 0 16 7.1634 16 16v128c0 8.837-7.163 16-16 16h-208c-8.8366 0-16-7.163-16-16z" fill="url(#back)"/>
+ <path d="m8 88c0-8.8366 7.1634-16 16-16h208c8.837 0 16 7.1634 16 16v112c0 8.837-7.163 16-16 16h-208c-8.8366 0-16-7.163-16-16z" fill="url(#front)"/>
+ <path transform="translate(69 89) scale(4.9)" d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z" fill="#fff"/>
+</svg>
+SVG
+cat > "$icons/folder-publicshare-symbolic.svg.tmp" <<'SVG'
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z" fill="#232323"/>
+</svg>
+SVG
+for f in folder-publicshare folder-publicshare-symbolic; do
+  mv "$icons/$f.svg.tmp" "$icons/$f.svg"
+done

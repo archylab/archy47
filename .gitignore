@@ -1,0 +1,29 @@
+# Never commit credentials or machine state. The pre-commit hook (gitleaks) is the
+# second line of defence; this list is the first.
+.ssh/
+id_*
+*.pem
+*.key
+*.p12
+*.kdbx
+.gnupg/
+.env
+.env.*
+*.token
+credentials*.json
+.claude.json*
+.codex/
+.grok/
+hosts.yml            # gh / glab auth
+config.toml.bak
+
+# Generated per machine
+config/hypr/dms/
+config/hypr/user/local.lua
+*.bak*
+*.log
+*.orig
+*.pre-archelon
+__pycache__/
+*.pyc
+prebuilt/

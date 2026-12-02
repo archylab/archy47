@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Open With
+Comment=Choose an app to open links and files
+Exec=/usr/local/bin/archelon-open-with %u
+Icon=archelon-open-with
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/dms;text/html;application/xhtml+xml;
+Categories=Utility;

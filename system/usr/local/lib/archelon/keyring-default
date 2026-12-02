@@ -1,0 +1,38 @@
+#!/bin/sh
+# Keep the login keyring as the default one, so apps' saved logins (gh, glab, browsers,
+# editors, AI tools) unlock when you log in.
+#
+# Login unlocks only the keyring named "login" (pam_gnome_keyring in /etc/pam.d/greetd).
+# A machine that ran without that for a while has a second keyring: the first app that
+# needed one had gnome-keyring create it ("Default keyring", its own password) and made
+# it the default. From then on apps keep saving to that one, locked at every login, and
+# ask you to sign in again each time. A home folder restored from such a machine brings
+# it along. This points the default back at "login"; the older keyring stays where it is
+# (Passwords and Keys opens it with its password).
+#
+# Run at login by archelon-session; safe to run again, does nothing once "login" is the
+# default (or before the first login with the keyring has created it).
+
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/keyrings"
+[ -f "$dir/login.keyring" ] || exit 0
+current=$(cat "$dir/default" 2>/dev/null)
+[ -z "$current" ] || [ "$current" = login ] && exit 0
+
+# A default that's unlocked right now was opened on purpose this session: leave it.
+locked=$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default \
+  org.freedesktop.Secret.Collection Locked 2>/dev/null)
+[ "$locked" = "b false" ] && exit 0
+
+# Through the keyring daemon if it's running (it rewrites the file itself), else the file.
+if ! busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service SetAlias so default /org/freedesktop/secrets/collection/login \
+  >/dev/null 2>&1; then
+  printf 'login' > "$dir/default" || exit 1
+fi
+
+name=$current
+[ -f "$dir/$current.keyring" ] && name=$(sed -n 's/^display-name=//p' "$dir/$current.keyring" 2>/dev/null | head -n 1)
+command -v notify-send >/dev/null 2>&1 && notify-send -a Archelon -i dialog-password \
+  "Logins now unlock when you log in" \
+  "Apps save to your login keyring from now on, so sign in to them once more. Older saved logins are still in \"${name:-$current}\": open Passwords and Keys to see them."
+exit 0

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Docker without a password: puts you in the docker group, which is the same as root
+# without a password. Archelon leaves you out of it by default; `docker` then asks for
+# your password through sudo (/usr/local/bin/docker).
+#
+#   archelon-docker-sudoless          whether it's on
+#   archelon-docker-sudoless on       join the docker group (after a warning)
+#   archelon-docker-sudoless off      leave it
+#
+# A change takes effect after a restart (group membership is fixed when you log in).
+set -Eeuo pipefail
+
+user=${SUDO_USER:-$USER}
+in_group() { id -nG "$user" 2>/dev/null | tr ' ' '\n' | grep -qx docker; }
+root() { if [[ $EUID -eq 0 ]]; then "$@"; elif [[ -t 0 ]]; then sudo "$@"; else pkexec "$@"; fi; }
+
+case ${1:-status} in
+  status)
+    if in_group; then
+      echo "Sudoless Docker: on ($user is in the docker group: root-equivalent)"
+      echo "Turn it off: archelon-docker-sudoless off"
+    else
+      echo "Sudoless Docker: off (docker asks for your password)"
+    fi ;;
+  on)
+    if in_group; then echo "Already on."; exit 0; fi
+    cat <<'EOF'
+
+  Warning: the docker group is root without a password.
+
+  The Docker daemon runs as root. Anyone in the docker group can run, for example,
+      docker run -v /:/host alpine
+  and read or change the whole system as root, with no password. Any program that
+  runs as you (a script, a dependency, an editor plugin) could then do the same.
+
+EOF
+    [[ -t 0 ]] || { echo "Run it in a terminal to confirm." >&2; exit 1; }
+    read -r -p "  Turn sudoless Docker on anyway? Type yes: " ans
+    [[ $ans == yes ]] || { echo "  Left off."; exit 0; }
+    root usermod -aG docker "$user"
+    echo "  On, from your next login (restart to be sure)." ;;
+  off)
+    if ! in_group; then echo "Already off."; exit 0; fi
+    root gpasswd -d "$user" docker >/dev/null
+    echo "Off: docker asks for your password from your next login (restart to be sure)." ;;
+  -h|--help) sed -n '2,/^set -E/{/^set/d;s/^# \{0,1\}//;p}' "$0" ;;
+  *) echo "usage: archelon-docker-sudoless [on|off]" >&2; exit 2 ;;
+esac

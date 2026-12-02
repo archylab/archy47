@@ -1,0 +1,57 @@
+# Hyprland + Archelon Shell desktop.
+hyprland
+quickshell             # runs Archelon Shell (archelon-shell): bar, launcher, notifications,
+                       # lock screen, Wi-Fi, Bluetooth and audio controls (no separate applets)
+accountsservice        # user pictures for the shell and the login screen
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+python-jeepney         # D-Bus for Archelon's file picker as the portal's (portal-filechooser)
+hyprpolkitagent
+gnome-keyring          # Secret Service keyring (glab, gh, browsers, VS Code), unlocked at login
+seahorse               # "Passwords and Keys": view and manage the keyring
+xorg-xwayland
+qt6-wayland
+qt6-multimedia
+
+greetd
+greetd-tuigreet
+
+ghostty
+cosmic-files           # shown as "File Manager"
+gvfs
+file-roller
+fastfetch
+btop
+
+matugen                # wallpaper -> colour scheme
+cliphist
+wl-clipboard
+hyprpicker             # the colour picker's "pick from the screen"
+grim
+slurp
+wf-recorder            # screen recording (archelon-record)
+brightnessctl
+playerctl
+
+noto-fonts
+noto-fonts-emoji
+inter-font             # interface and display type (archelon-style elegant)
+ttf-jetbrains-mono-nerd
+ttf-terminus-nerd      # pixel UI font (optional look: archelon-style pixel)
+ttf-3270-nerd          # pixel display font (optional look: archelon-style pixel)
+ttf-nerd-fonts-symbols
+papirus-icon-theme
+xdg-user-dirs          # Documents, Downloads, Pictures, ...
+libnotify              # notify-send (screenshot notifications)
+plymouth               # boot splash
+adw-gtk-theme          # GTK3 apps follow the system colours
+qt6ct                  # Qt apps follow the system colours
+# Archelon Shell runs on these directly (no dms daemon)
+qrencode               # Wi-Fi and text QR codes
+hyprsunset             # night light
+pacman-contrib         # checkupdates: counting package updates
+glib2                  # gdbus, gio: logind, portal, trash, default apps
+xdg-utils              # xdg-mime, xdg-open
+wtype                  # clipboard history pastes on Enter
+dnsmasq                # sharing a connection from a Wi-Fi hotspot
+pciutils               # graphics card names

@@ -1,0 +1,11 @@
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = etc/os-release
+Target = usr/lib/os-release
+
+[Action]
+Description = Keeping Archelon's os-release...
+When = PostTransaction
+Exec = /usr/local/lib/archelon/apply-os-release

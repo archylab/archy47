@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Put the system back as it was at a snapshot. On installs from the Archelon USB image
+# (btrfs with snapper), a snapshot is taken before every package change (snap-pac) and
+# before archelon-update's system fixes.
+#
+#   archelon-rollback              list the snapshots
+#   archelon-rollback <number>     make the system as it was at that snapshot (restart to finish)
+#   archelon-rollback --undo       go back to how it was before the last rollback
+#
+# Only the system rolls back: your home folder (@home), logs and the package cache stay
+# as they are. The kernel stays the newest one (it lives on the boot partition, outside
+# the snapshots), and its modules are carried into the rolled-back system so it boots.
+# The system it replaces is kept as @before-rollback-<date> (the newest two), which
+# --undo puts back. Root steps ask for your password.
+set -Eeuo pipefail
+
+die() { printf 'archelon-rollback: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,/^set -E/{/^set/d;s/^# \{0,1\}//;p}' "$0"; }
+
+[[ ${1:-} = -h || ${1:-} = --help ]] && { usage; exit 0; }
+sudo_cmd=(sudo)
+[[ -t 0 ]] || sudo_cmd=(pkexec)
+((EUID == 0)) && sudo_cmd=()
+
+[[ $(findmnt -no FSTYPE /) = btrfs ]] \
+  || die "the system isn't on btrfs, so there are no snapshots to go back to (installs from the Archelon USB image have them)"
+[[ $(findmnt -no OPTIONS / | tr ',' '\n' | sed -n 's/^subvol=//p') = /@ ]] \
+  || die "the system isn't on the @ subvolume the Archelon USB image sets up; roll back with snapper itself"
+if [[ ! -f /etc/snapper/configs/root ]] || ! command -v snapper >/dev/null; then
+  die "snapper isn't set up for / (no /etc/snapper/configs/root)"
+fi
+
+case ${1:-} in
+  "")
+    snapper -c root list --columns number,date,description 2>/dev/null \
+      || "${sudo_cmd[@]}" snapper -c root list --columns number,date,description
+    printf '\nRoll back with: archelon-rollback <number>  (your home folder is not touched)\n'
+    exit 0 ;;
+  --undo) MODE=undo ;;
+  *) [[ $1 =~ ^[0-9]+$ ]] || die "not a snapshot number: $1 (see archelon-rollback with no arguments)"
+     MODE=to N=$1 ;;
+esac
+
+if [[ -t 0 && ${ARCHELON_YES:-0} != 1 ]]; then
+  if [[ $MODE = to ]]; then
+    desc=$(snapper -c root list --columns number,description 2>/dev/null | awk -F'|' -v n="$N" '$1+0 == n {print $2}' | xargs)
+    printf 'Roll the system back to snapshot %s (%s)? Your home folder stays as it is. [y/N] ' "$N" "${desc:-?}"
+  else
+    printf 'Undo the last rollback? [y/N] '
+  fi
+  read -r a
+  [[ $a = [yY]* ]] || { echo "Nothing changed."; exit 0; }
+fi
+
+# shellcheck disable=SC2016  # expanded by the root shell
+ROOT_SH='set -eu
+mode=$1 n=${2:-}
+dev=$(findmnt -no SOURCE / | sed "s/\[.*//")
+top=$(mktemp -d)
+mount -o subvolid=5 "$dev" "$top"
+trap "umount \"$top\" 2>/dev/null; rmdir \"$top\"" EXIT
+stamp=$(date +%Y%m%d-%H%M%S)
+if [ "$mode" = to ]; then
+  snap=$top/@snapshots/$n/snapshot
+  [ -d "$snap" ] || { echo "there is no snapshot $n" >&2; exit 1; }
+  [ ! -e "$top/@rollback-new" ] || btrfs subvolume delete "$top/@rollback-new" >/dev/null
+  btrfs subvolume snapshot "$snap" "$top/@rollback-new" >/dev/null
+  # The kernel on /boot is the newest; bring its modules along.
+  for m in /usr/lib/modules/*/; do
+    m=${m%/}
+    [ -e "$top/@rollback-new$m" ] || cp -a "$m" "$top/@rollback-new$m"
+  done
+  mv "$top/@" "$top/@before-rollback-$stamp"
+  mv "$top/@rollback-new" "$top/@"
+  # Keep the newest two of the replaced systems.
+  ls -d "$top"/@before-rollback-* 2>/dev/null | sort | head -n -2 | while read -r d; do
+    btrfs subvolume delete "$d" >/dev/null
+  done
+  echo "rolled back to snapshot $n; the system before it is kept as @before-rollback-$stamp"
+else
+  last=$(ls -d "$top"/@before-rollback-* 2>/dev/null | sort | tail -n 1)
+  [ -n "$last" ] || { echo "no rollback to undo" >&2; exit 1; }
+  mv "$top/@" "$top/@undone-rollback-$stamp"
+  mv "$last" "$top/@"
+  echo "back to the system from before the rollback; the rolled-back one is kept as @undone-rollback-$stamp"
+fi'
+
+"${sudo_cmd[@]}" bash -c "$ROOT_SH" archelon-rollback "$MODE" "${N:-}"
+printf 'Restart to finish (the running system stays as it is until then).\n'

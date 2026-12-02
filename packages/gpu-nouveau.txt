@@ -1,0 +1,8 @@
+# The open-source nouveau driver (NVK for Vulkan): NVIDIA GPUs older than Turing (GTX 10
+# series and earlier), which nvidia-open doesn't support (NVIDIA's own legacy driver is in
+# the AUR: nvidia-580xx-dkms).
+# Hardware cursor is off (see hypr-session). A program goes on the card with DRI_PRIME=1.
+mesa
+lib32-mesa
+vulkan-nouveau
+lib32-vulkan-nouveau

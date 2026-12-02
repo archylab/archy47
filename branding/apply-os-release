@@ -1,0 +1,9 @@
+#!/bin/sh
+# Re-apply Archelon's /etc/os-release. Run by a pacman hook, because the
+# `filesystem` package resets /etc/os-release to Arch's on every update.
+# Arch's own copy stays untouched at /usr/lib/os-release.
+src=/usr/share/archelon/os-release
+[ -f "$src" ] || exit 0
+cmp -s "$src" /etc/os-release 2>/dev/null && exit 0
+rm -f /etc/os-release
+install -m644 "$src" /etc/os-release

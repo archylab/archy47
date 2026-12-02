@@ -1,0 +1,102 @@
+#!/bin/sh
+# Archelon Shell: the bar, Beacon, notifications, lock screen and settings. A Quickshell
+# config in /usr/share/archelon/shell, built from the repo's shell/src by shell/build.sh.
+#
+#   archelon-shell run [--session]          start it here, in the foreground (Hyprland's
+#                                           autostart does this); does nothing if it runs
+#   archelon-shell restart                  stop the running shell and start it again
+#   archelon-shell kill                     stop it
+#   archelon-shell ipc call <target> <function> [args...]
+#                                           call one of its IPC functions, e.g.
+#                                           archelon-shell ipc call notifications toggle
+#   archelon-shell ipc show                 list its IPC targets and functions
+#   archelon-shell status                   whether it runs, and which build
+#
+# Another build runs instead when ARCHELON_SHELL_DIR names it, or when
+# ~/.local/state/archelon/shell-dir does (tools/distro-dev writes that for a dev build).
+ui=/usr/share/archelon/shell
+override=${XDG_STATE_HOME:-$HOME/.local/state}/archelon/shell-dir
+if [ -n "${ARCHELON_SHELL_DIR:-}" ]; then
+  ui=$ARCHELON_SHELL_DIR
+elif [ -r "$override" ]; then
+  dev=$(head -n1 "$override")
+  [ -f "$dev/shell.qml" ] && ui=$dev
+fi
+
+# The build the shell was last started from, so a restart after shell-dir changed stops it.
+last=${XDG_RUNTIME_DIR:-/tmp}/archelon-shell.dir
+
+running() { quickshell list -p "$ui" 2>/dev/null | grep -q '^Instance'; }
+
+stop() {
+  # Before Archelon ran Quickshell itself, dms (DankMaterialShell's backend, package
+  # dux-shell) started it: stop one left from then first, so it can't start it again.
+  if systemctl --user -q is-active dms.service 2>/dev/null; then
+    systemctl --user stop dms.service 2>/dev/null
+  fi
+  pkill -u "$(id -u)" -x dms 2>/dev/null
+  # Not `quickshell kill`: a clean quit tears down every window through Qt internals,
+  # which abort while Arch's Quickshell is built against an older Qt than the one
+  # installed (it warns about this at start), leaving a crash dump and a crashed crash
+  # reporter on every restart. Settings are saved as they change, so ending the process
+  # outright loses nothing; the compositor removes its surfaces.
+  # The installed shell too, when another build is in use (shell-dir was just written, or
+  # just removed): otherwise both would run, with a bar each.
+  pids=$(for d in "$ui" /usr/share/archelon/shell $(cat "$last" 2>/dev/null); do quickshell list -p "$d" 2>/dev/null; done \
+    | sed -n 's/^ *Process ID: *\([0-9][0-9]*\)$/\1/p' | sort -u)
+  if [ -n "$pids" ]; then
+    # shellcheck disable=SC2086  # one PID per word
+    kill -KILL $pids 2>/dev/null
+  else
+    quickshell kill -p "$ui" >/dev/null 2>&1
+  fi
+  i=0
+  while running && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  ! running
+}
+
+start_detached() {
+  [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "archelon-shell: no Wayland session here" >&2; return 1; }
+  # From Hyprland, so it gets the session's environment like at login (not this terminal's).
+  if [ -z "${ARCHELON_SHELL_DIR:-}" ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] \
+     && command -v hyprctl >/dev/null 2>&1 \
+     && hyprctl dispatch 'hl.dsp.exec_cmd("archelon-shell run")' 2>/dev/null | grep -q '^ok'; then
+    return 0
+  fi
+  # Inside a systemd unit (archelon-update's timer), its own unit, or it ends with that one.
+  if [ -n "${INVOCATION_ID:-}" ] && command -v systemd-run >/dev/null 2>&1; then
+    systemd-run --user --quiet --collect archelon-shell run && return 0
+  fi
+  setsid -f archelon-shell run >/dev/null 2>&1 </dev/null
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case $cmd in
+  run)
+    [ "${1:-}" = --session ] && shift   # accepted for old callers; nothing to do
+    [ -f "$ui/shell.qml" ] || { echo "archelon-shell: no shell at $ui (run Archelon's installer or archelon-update)" >&2; exit 1; }
+    printf '%s\n' "$ui" > "$last" 2>/dev/null
+    exec quickshell --no-duplicate -p "$ui" "$@"
+    ;;
+  restart)
+    stop || echo "archelon-shell: the old shell didn't stop; starting anyway" >&2
+    start_detached
+    ;;
+  kill|stop)
+    stop
+    ;;
+  ipc)
+    exec quickshell ipc -p "$ui" "$@"
+    ;;
+  status)
+    if running; then echo "running: $ui"; else echo "not running ($ui)"; exit 1; fi
+    ;;
+  ""|-h|--help|help)
+    sed -n '2,16{s/^# \{0,1\}//;p}' "$0"
+    ;;
+  *)
+    echo "archelon-shell: unknown command '$cmd' (run, restart, kill, ipc, status)" >&2
+    exit 2
+    ;;
+esac

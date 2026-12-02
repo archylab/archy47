@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Recording: Record Fullscreen
+Comment=Record the whole screen; run again (or Ctrl + Shift + Print) to stop
+Exec=env ARCHELON_SHOT_DELAY=0.4 /usr/local/bin/archelon-record full
+Icon=media-record
+Terminal=false
+Categories=Utility;AudioVideo;
+Keywords=record;recording;video;screencast;capture;screen;

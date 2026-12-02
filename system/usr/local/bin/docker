@@ -1,0 +1,18 @@
+#!/bin/sh
+# Archelon: `docker` without the docker group. The daemon runs as root and anyone who can
+# write its socket can do anything as root (docker run -v /:/host), so Archelon doesn't
+# put you in the group; this runs the real docker through sudo instead, so it takes your
+# password (sudo remembers it for a few minutes). Ahead of /usr/bin/docker on the PATH.
+#
+# Straight through, no sudo: when you can already reach a daemon (you're in the group,
+# see archelon-docker-sudoless; rootless Docker or another daemon via DOCKER_HOST or a
+# docker context), and for root.
+real=/usr/bin/docker
+sock=/var/run/docker.sock
+if [ "$(id -u)" = 0 ] || [ -n "${DOCKER_HOST:-}" ] || [ -n "${DOCKER_CONTEXT:-}" ] || [ -w "$sock" ]; then
+  exec "$real" "$@"
+fi
+# A docker context other than the default (rootless, a remote host) needs no sudo either.
+ctx=$("$real" context show 2>/dev/null || echo default)
+[ "$ctx" = default ] || exec "$real" "$@"
+exec sudo "$real" "$@"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Update
+Comment=Update Archelon and every package in a terminal: pulls Archelon, runs pacman -Syu, applies fixes
+Exec=ghostty "--title=Update Archelon" --wait-after-command=true -e /usr/local/bin/archelon-update
+Icon=system-software-update
+Terminal=false
+Categories=System;
+Keywords=upgrade;pacman;packages;archelon;migrations;

@@ -1,0 +1,93 @@
+id = "focus"
+name = "Focus timer"
+version = "1.1.0"
+description = "A focus session, then a break: Pomodoro, from Beacon, the bar, the control centre or Super + Alt + F."
+archelon = ">=0.8"
+author = "Archelon"
+permissions = ["notify", "timer", "osd"]
+
+[[beacon]]
+title = "Start a focus session"
+keywords = ["focus", "pomodoro", "timer", "concentrate"]
+icon = "timer"
+action = "start"
+
+[[beacon]]
+title = "Focus: time left"
+keywords = ["focus", "pomodoro", "timer", "left"]
+icon = "hourglass_top"
+action = "status"
+
+[[beacon]]
+title = "Stop the focus session"
+keywords = ["focus", "pomodoro", "stop", "cancel"]
+icon = "timer_off"
+action = "stop"
+
+[[beacon_provider]]          # "focus 10" in Beacon: a 10-minute session
+id = "length"
+name = "Focus timer"
+prefix = "focus"
+search = "search"
+
+[[bind]]
+keys = "SUPER + ALT + F"
+action = "start"
+description = "Start a focus session"
+
+[[widget]]                      # the time left; add it to the bar in Settings › Bar
+id = "timer"
+where = ["bar", "control-center", "desktop"]
+title = "Focus"
+icon = "timer"
+update = "widget"
+every = 5
+click = "toggle"
+right_click = "status"
+
+[settings.minutes]
+type = "int"
+default = 25
+min = 1
+max = 180
+label = "Focus minutes"
+
+[settings.break_minutes]
+type = "int"
+default = 5
+min = 1
+max = 60
+label = "Break minutes"
+
+[settings.indicator]
+type = "bool"
+default = true
+label = "Show an indicator when a session starts"
+
+[[settings_page]]
+group = "Sessions"
+
+[[settings_page]]
+slider = "minutes"
+min = 5
+max = 120
+step = 5
+unit = "min"
+
+[[settings_page]]
+slider = "break_minutes"
+max = 30
+unit = "min"
+
+[[settings_page]]
+toggle = "indicator"
+label = "On-screen indicator"
+hint = "When a session starts"
+
+[[settings_page]]
+action = "Start a session now"
+run = "start"
+icon = "play_arrow"
+
+[[settings_page]]
+info = "Add the Focus widget to the bar in Settings › Desktop › Bar, or find it in the control centre."

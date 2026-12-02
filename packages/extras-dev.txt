@@ -1,0 +1,6 @@
+# Extras: developer tools. Opt in with --with=dev.
+docker
+docker-compose
+docker-buildx
+lazydocker
+mise

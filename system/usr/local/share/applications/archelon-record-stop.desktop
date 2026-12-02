@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Recording: Stop
+Comment=Stop the screen recording in progress and save it to Videos
+Exec=/usr/local/bin/archelon-record stop
+Icon=media-playback-stop
+Terminal=false
+Categories=Utility;AudioVideo;
+Keywords=record;recording;video;screencast;stop;

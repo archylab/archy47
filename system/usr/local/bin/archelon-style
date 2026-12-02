@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""archelon-style: apply Archelon's look to the shell.
+
+    archelon-style           Archelon's look: black panels edged with a hairline in the accent
+                             colour, 2px corners, Inter type with JetBrains Mono numerals, a
+                             flat bar on the top edge, quick motion, no shadows, the Agents
+                             panel in the bar. (`archelon-style agent` does the same.)
+
+There is one look. Colours come from `archelon-theme`; anything beyond is for themes and
+plugins. With the shell running, settings apply live (archelon-shell ipc); otherwise they're
+written to ~/.config/dms/settings.json for the next start. Window corners and borders follow.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dms/settings.json"
+
+DEFAULT = {
+    "top": {"radiusMode": "scale", "fixedRadius": 16, "fontFamily": "Google Sans Flex",
+            "monoFontFamily": "Fira Code", "displayFontFamily": "DM Serif Display", "fontScale": 1.0,
+            "blurEnabled": False, "popupTransparency": 1.0,
+            "blurBorderEnabled": False, "blurBorderColor": "outline", "blurBorderOpacity": 0.35,
+            "m3ElevationEnabled": True, "m3ElevationIntensity": 12, "m3ElevationOpacity": 30,
+            "popoutElevationEnabled": True, "modalElevationEnabled": True, "barElevationEnabled": True,
+            "notificationPopupShadowEnabled": True, "modalDarkenBackground": True, "enableRippleEffects": True,
+            "controlCenterTileColorMode": "primary", "buttonColorMode": "primary",
+            "animationDuration": 250, "hyprlandLayoutRadiusOverride": -1, "hyprlandLayoutBorderSize": -1,
+            "hyprlandLayoutGapsOverride": -1, "hyprlandLayoutGapsOutOverride": -1},
+    "bar": {"attachToScreenEdge": False, "squareCorners": False, "gothCornersEnabled": False,
+            "followInterfaceStyle": True, "widgetFollowInterfaceStyle": True,
+            "transparency": 1.0, "widgetTransparency": 1.0, "widgetStyle": "pills",
+            "widgetOutlineEnabled": False, "borderEnabled": False, "shadowIntensity": 0,
+            "spacing": 4, "innerPadding": 2, "widgetPadding": 8},
+    # Whether the dock shows at all is yours (Settings > Dock); styles only set its look.
+    "dock": {"indicatorStyle": "circle", "borderEnabled": False, "transparency": 1.0,
+             "iconSize": 42, "spacing": 8, "itemSpacing": 8, "margin": 8, "launcherEnabled": True,
+             "showOverflowBadge": True, "groupByApp": False},
+}
+
+AGENT = {
+    "top": {
+        # Precise: one 2px radius on panels, cards, buttons, widgets and windows.
+        "radiusMode": "fixed",
+        "fixedRadius": 2,
+        # Inter for the interface; JetBrains Mono for big numerals (clock, stats) and code,
+        # so figures read like instruments.
+        "fontFamily": "Inter",
+        "monoFontFamily": "JetBrainsMono Nerd Font",
+        "displayFontFamily": "JetBrainsMono Nerd Font",
+        "fontScale": 1.0,
+        # Solid near-black panels, no glass, each edged with a thin line in the accent
+        # (Ocean blue by default). Flat: no shadows or ripples.
+        "blurEnabled": False,
+        "popupTransparency": 0.97,
+        "blurBorderEnabled": True,
+        "blurBorderColor": "primary",
+        "blurBorderOpacity": 0.55,
+        "m3ElevationEnabled": False,
+        "popoutElevationEnabled": False,
+        "modalElevationEnabled": False,
+        "barElevationEnabled": False,
+        "notificationPopupShadowEnabled": False,
+        "modalDarkenBackground": True,
+        "enableRippleEffects": False,
+        "animationDuration": 140,
+        # Toggles and buttons in the full accent: the accent means "on".
+        "controlCenterTileColorMode": "primary",
+        "buttonColorMode": "primary",
+        # Windows: the same 2px corners, a 1px accent border, tight gaps.
+        "hyprlandLayoutRadiusOverride": 2,
+        "hyprlandLayoutBorderSize": 1,
+        "hyprlandLayoutGapsOverride": 4,
+        "hyprlandLayoutGapsOutOverride": 8,
+    },
+    "bar": {
+        # A flat black strip on the top edge, no border around it.
+        "attachToScreenEdge": True,
+        "squareCorners": True,
+        "gothCornersEnabled": False,
+        "followInterfaceStyle": False,
+        "widgetFollowInterfaceStyle": False,
+        "transparency": 0.94,
+        "widgetTransparency": 0,
+        "widgetStyle": "flat",
+        "widgetOutlineEnabled": False,
+        "borderEnabled": False,
+        "shadowIntensity": 0,
+        "spacing": 8,
+        "innerPadding": 2,
+        "widgetPadding": 10,
+    },
+    "bar_add": ["archelonAgents"],
+    "dock": {
+        "smartAutoHide": True,
+        "indicatorStyle": "lines",
+        "borderEnabled": True,
+        "borderColor": "primary",
+        "borderOpacity": 0.7,
+        "borderThickness": 1,
+        "iconSize": 40,
+        "groupByApp": True,
+    },
+}
+
+# The one look; DEFAULT is only its base (the stock values it fills in).
+PRESETS = {"agent": AGENT}
+
+
+def running():
+    r = subprocess.run(["archelon-shell", "ipc", "call", "settings", "get", "fontFamily"],
+                       capture_output=True, text=True, timeout=10)
+    return r.returncode == 0 and r.stdout.strip() not in ("", "undefined")
+
+
+def ipc_set(key, value):
+    v = value if isinstance(value, str) else json.dumps(value)
+    # "--" so negative numbers (-1 = "use the default") aren't read as flags.
+    r = subprocess.run(["archelon-shell", "ipc", "call", "--", "settings", "set", key, v], capture_output=True, text=True, timeout=10)
+    if "SUCCESS" not in r.stdout:
+        sys.exit(f"archelon-style: couldn't set {key}: {r.stdout.strip() or r.stderr.strip()}")
+
+
+def merged(configs, patch):
+    return [{**c, **patch} for c in configs]
+
+
+def apply(preset):
+    # Keys a preset leaves out take the stock value, so switching presets never leaves
+    # part of the previous look behind.
+    preset = {k: ({**DEFAULT[k], **preset[k]} if k in DEFAULT else preset[k]) for k in preset}
+    live = running()
+    if live:
+        # Plain values go through IPC (validated by the shell). Lists (bar and dock
+        # configs) can't, so those are written to the file, which the shell watches.
+        for k, v in preset["top"].items():
+            ipc_set(k, v)
+        time.sleep(1)   # let the shell save before the file is edited
+    data = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+    if not live:
+        data.update(preset["top"])
+    if "barConfigs" in data:
+        data["barConfigs"] = merged(data["barConfigs"], preset["bar"])
+        right = data["barConfigs"][0].setdefault("rightWidgets", [])
+        for w in preset.get("bar_add", []):
+            if w not in right:
+                right.insert(right.index("cpuUsage") if "cpuUsage" in right else 0, w)
+    else:
+        print("archelon-style: no bar config yet; bar style applies after the shell's first start "
+              "(run archelon-style again then)", file=sys.stderr)
+    if "dockConfigs" in data:
+        data["dockConfigs"] = merged(data["dockConfigs"], preset["dock"])
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(SETTINGS)
+    return "applied live" if live else f"written to {SETTINGS}"
+
+
+def emit_hook(event, *args):
+    """Plugins' hooks for this event (archelon-plugin), in the background."""
+    import shutil, subprocess
+    if shutil.which("archelon-plugin"):
+        subprocess.Popen(["archelon-plugin", "emit", event, *args], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:] or ["agent"]
+    if len(args) != 1 or args[0] not in PRESETS:
+        sys.exit(__doc__.strip())
+    print(f"archelon-style: {apply(PRESETS[args[0]])}")
+    emit_hook("style-set", args[0])

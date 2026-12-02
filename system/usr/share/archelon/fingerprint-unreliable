@@ -1,0 +1,4 @@
+# Fingerprint sensors archelon-fingerprint doesn't offer for unlocking: they enroll on
+# Linux, but don't yet tell one finger from another reliably enough to guard sudo.
+# vid:pid | why
+04f3:0c4f | libfprint drives this ELAN area sensor as a swipe one, and its 80x80 images (about 4 mm of fingertip) don't separate fingers with libfprint's matcher yet. Work on a fix is under way.

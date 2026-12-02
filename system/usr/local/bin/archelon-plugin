@@ -1,0 +1,1889 @@
+#!/usr/bin/env python3
+"""archelon-plugin: Archelon's plugins.
+
+A plugin is a folder with a plugin.toml (what it is and what it adds: Beacon entries
+and search results, shortcuts, hooks, widgets for the bar, desktop, lock screen and control
+centre, settings and a Settings page, the permissions it needs) and, if it has logic, a
+main.lua run in a sandbox. Built-in plugins live in /usr/share/archelon/plugins, installed ones in
+~/.local/share/archelon-plugins/installed, your own (edited in place) in ~/.config/archelon/plugins.
+
+  archelon-plugin list                       the plugins, enabled or not
+  archelon-plugin info <id>                  what one adds and may do
+  archelon-plugin install <git url | dir>    check it, show what it may do, ask, install
+  archelon-plugin update [<id>]              pull new versions (asks again for new permissions)
+  archelon-plugin remove <id>
+  archelon-plugin enable|disable <id>
+  archelon-plugin new <id>                   a ready-to-edit plugin in ~/.config/archelon/plugins
+  archelon-plugin check <dir>                validate a plugin (the manifest, its Lua, permissions)
+  archelon-plugin run <id> <action>          run an action (what Beacon and shortcuts do)
+  archelon-plugin emit <event> [<arg>...]    run every enabled plugin's hook for an event
+  archelon-plugin set <id> <setting> <value> change one of a plugin's settings
+  archelon-plugin serve                      for the shell: keeps plugins' Lua running, streams
+                                             widgets and search results (JSON lines)
+  archelon-plugin catalog                    the curated list of plugins to install
+  archelon-plugin publish <id>               put one of yours on GitHub (asks first)
+  archelon-plugin rebuild                    regenerate Beacon's index and the shortcuts
+  archelon-plugin log [<id>]                 recent plugin output
+"""
+
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HOME = Path(os.environ.get("ARCHELON_PLUGIN_HOME", Path.home()))
+SYSTEM_DIR = Path(os.environ.get("ARCHELON_PLUGIN_SYSTEM_DIR", "/usr/share/archelon/plugins"))
+# Not ~/.local/share/archelon: that is where installs keep the Archelon repo itself.
+INSTALLED_DIR = HOME / ".local/share/archelon-plugins/installed"
+DEV_DIR = HOME / ".config/archelon/plugins"
+DATA_DIR = HOME / ".local/share/archelon-plugins/data"
+STATE_DIR = HOME / ".local/state/archelon/plugins"
+STATE_FILE = STATE_DIR / "state.json"
+INDEX_FILE = STATE_DIR / "index.json"
+LOG_FILE = STATE_DIR / "plugins.log"
+HYPR_FILE = HOME / ".config/hypr/user/plugins.lua"
+RUNTIME = Path(os.environ.get("ARCHELON_PLUGIN_RUNTIME", "/usr/local/lib/archelon/plugin-runtime.lua"))
+CATALOG = Path(os.environ.get("ARCHELON_PLUGIN_CATALOG", "/usr/share/archelon/plugin-catalog.toml"))
+VERSION_FILE = Path(os.environ.get("ARCHELON_VERSION_FILE", "/usr/share/archelon/os-release"))
+SELF = os.environ.get("ARCHELON_PLUGIN_SELF", "archelon-plugin")
+ACTION_TIMEOUT = 60
+
+ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
+NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+WIDGET_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
+EVENTS = {
+    "login": "after you log in, once the desktop is up",
+    "post-update": "after archelon-update has run",
+    "theme-set": "after the colours change (archelon-theme)",
+    "style-set": "after the look changes (archelon-style)",
+    # From the shell (Services/ArchelonPluginHost.qml), as they happen:
+    "lock": "when the screen locks",
+    "unlock": "when the screen unlocks",
+    "idle": "when you've been away for 5 minutes",
+    "active": "when you're back after being idle",
+    "resume": "after the computer wakes from sleep",
+    "battery-low": "when the battery runs low",
+    "power-changed": "when the charger is plugged in or out",
+    "network-changed": "when the network connects, drops or changes",
+    "workspace-changed": "when you switch workspace",
+    "notification": "when a notification arrives (its app and summary)",
+    "wallpaper-set": "after the wallpaper changes",
+}
+# Events whose arguments are private enough to need a permission.
+EVENT_PERMISSIONS = {"notification": "notifications"}
+# Where a [[widget]] can go.
+WHERE = ("bar", "desktop", "lock", "control-center")
+# What a widget's update function may return, and a search result.
+WIDGET_FIELDS = {"text": str, "icon": str, "title": str, "tooltip": str, "value": float,
+                 "on": bool, "urgent": bool, "hidden": bool, "steps": list, "rows": list,
+                 "mark": str}
+# How a step (a stage of something) or a row stands; the shell colours it.
+STATES = ("ok", "busy", "bad", "idle")
+ROW_FIELDS = {"text": str, "detail": str, "icon": str, "state": str, "open": str, "steps": list}
+# Marks the shell can draw beside a widget's title (shell/src/Widgets/AgentMark.qml).
+MARKS = ("github", "gitlab", "claude", "codex", "grok", "antigravity")
+MAX_STEPS, MAX_ROWS = 24, 8
+RESULT_FIELDS = {"title": str, "subtitle": str, "icon": str, "action": str, "args": list, "copy": str}
+ROW_KINDS = ("group", "toggle", "slider", "choice", "text", "action", "info")
+UPDATE_TIMEOUT = 10        # a widget's update or a search, in seconds
+MIN_EVERY = 2
+# What each permission lets a plugin do, in the words shown before installing.
+PERMISSIONS = {
+    "notify": "show notifications",
+    "open": "open links and files in their apps",
+    "clipboard": "read and change the clipboard",
+    "timer": "run its actions again later",
+    "pick-file": "ask you to choose a file or folder",
+    "osd": "show on-screen indicators",
+    "notifications": "see the app and summary of notifications you get",
+    "exec": "run ANY program as you",
+}
+PARAM_PERMISSIONS = {
+    "exec": "run {} as you",
+    "net": "fetch from {} over the internet",
+}
+COLOURS = sys.stdout.isatty()
+
+
+def c(code, s):
+    return f"\033[{code}m{s}\033[0m" if COLOURS else s
+
+
+def die(msg, code=1):
+    print(f"archelon-plugin: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def log(plugin_id, text):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LOG_FILE, "a") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {plugin_id}: {text}\n")
+
+
+# ---- manifests -------------------------------------------------------------------------
+class Invalid(Exception):
+    pass
+
+
+def archelon_version():
+    try:
+        for line in VERSION_FILE.read_text().splitlines():
+            if line.startswith("VERSION="):
+                return line.split("=", 1)[1].strip('"')
+    except OSError:
+        pass
+    return None
+
+
+def version_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def satisfies(have, req):
+    """'>=0.8', '>=0.8, <1.0', '0.8.2'."""
+    if not have:
+        return True
+    for part in req.split(","):
+        part = part.strip()
+        m = re.match(r"^(>=|<=|>|<|==|=)?\s*(\d+(?:\.\d+){0,2})$", part)
+        if not m:
+            raise Invalid(f'archelon = "{req}" isn\'t a version requirement (like ">=0.8")')
+        op, v = m.group(1) or "==", version_tuple(m.group(2))
+        h = version_tuple(have)[: len(v)]
+        ok = {">=": h >= v, "<=": h <= v, ">": h > v, "<": h < v, "==": h == v, "=": h == v}[op]
+        if not ok:
+            return False
+    return True
+
+
+def check_permission(p):
+    if p in PERMISSIONS:
+        return
+    if ":" in p:
+        kind, val = p.split(":", 1)
+        if kind == "exec" and re.match(r"^[A-Za-z0-9._+-]+$", val):
+            return
+        if kind == "net" and re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", val):
+            return
+    raise Invalid(f'unknown permission "{p}" (known: {", ".join(sorted(PERMISSIONS))}, exec:<program>, net:<host>)')
+
+
+def check_action(where, a, lua_functions, perms):
+    """An action: a Lua function's name, or {run = [...]}, {open = "..."}, {notify = "..."}."""
+    if isinstance(a, str):
+        if not NAME_RE.match(a):
+            raise Invalid(f'{where}: action "{a}" isn\'t a Lua function name')
+        if lua_functions is None:
+            raise Invalid(f'{where}: action "{a}" is a Lua function, but there\'s no main.lua')
+        if a not in lua_functions:
+            raise Invalid(f'{where}: main.lua has no function {a}')
+        return
+    if not isinstance(a, dict) or len(a) != 1:
+        raise Invalid(f'{where}: an action is a function name or one of {{run = [...]}}, {{open = "..."}}, {{notify = "..."}}')
+    (kind, val), = a.items()
+    if kind == "run":
+        if not (isinstance(val, list) and val and all(isinstance(x, str) for x in val)):
+            raise Invalid(f'{where}: run = takes a list of strings, like ["git", "status"]')
+        prog = os.path.basename(val[0])
+        if "exec" not in perms and f"exec:{prog}" not in perms:
+            raise Invalid(f'{where}: runs {prog}, so permissions needs "exec:{prog}"')
+    elif kind == "open":
+        if not isinstance(val, str):
+            raise Invalid(f"{where}: open = takes a link or a path")
+        if "open" not in perms:
+            raise Invalid(f'{where}: opens things, so permissions needs "open"')
+    elif kind == "notify":
+        if not isinstance(val, str):
+            raise Invalid(f"{where}: notify = takes the text to show")
+        if "notify" not in perms:
+            raise Invalid(f'{where}: shows a notification, so permissions needs "notify"')
+    else:
+        raise Invalid(f'{where}: unknown action kind "{kind}" (run, open, notify, or a Lua function name)')
+
+
+def lua_function_names(src):
+    names = set(re.findall(r"^\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", src, re.M))
+    names |= set(re.findall(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*function\s*\(", src, re.M))
+    return names
+
+
+def only_keys(where, table, allowed):
+    extra = set(table) - set(allowed)
+    if extra:
+        raise Invalid(f"{where}: unknown key(s) {', '.join(sorted(extra))} (allowed: {', '.join(allowed)})")
+
+
+def need(where, table, key, kind):
+    if key not in table:
+        raise Invalid(f"{where}: {key} is required")
+    if not isinstance(table[key], kind):
+        raise Invalid(f"{where}: {key} must be a {kind.__name__ if isinstance(kind, type) else 'list'}")
+    return table[key]
+
+
+def load_manifest(d):
+    """The plugin in folder d, validated. Raises Invalid with a message saying what's wrong."""
+    d = Path(d)
+    mf = d / "plugin.toml"
+    if not mf.is_file():
+        raise Invalid(f"{d}: no plugin.toml")
+    try:
+        m = tomllib.loads(mf.read_text())
+    except tomllib.TOMLDecodeError as e:
+        raise Invalid(f"plugin.toml: {e}")
+    # Plugins written before Beacon had its name use [[spotlight]] and [[spotlight_provider]].
+    for old, new in (("spotlight", "beacon"), ("spotlight_provider", "beacon_provider")):
+        if old in m:
+            was = m.pop(old)
+            m[new] = m[new] + was if isinstance(m.get(new), list) and isinstance(was, list) else m.get(new, was)
+    only_keys("plugin.toml", m, ["id", "name", "version", "description", "archelon", "author",
+                                 "homepage", "permissions", "beacon", "bind", "hook", "settings",
+                                 "widget", "beacon_provider", "settings_page"])
+    pid = need("plugin.toml", m, "id", str)
+    if not ID_RE.match(pid):
+        raise Invalid(f'id "{pid}": lower-case letters, digits and -, starting with a letter (2-40)')
+    need("plugin.toml", m, "name", str)
+    v = need("plugin.toml", m, "version", str)
+    if not SEMVER_RE.match(v):
+        raise Invalid(f'version "{v}" must look like 1.0.0')
+    for k in ("description", "author", "homepage"):
+        if k in m and not isinstance(m[k], str):
+            raise Invalid(f"{k} must be text")
+    if "archelon" in m:
+        if not isinstance(m["archelon"], str):
+            raise Invalid('archelon must be a version requirement like ">=0.8"')
+        satisfies(None, m["archelon"])           # syntax only here
+    perms = m.get("permissions", [])
+    if not (isinstance(perms, list) and all(isinstance(p, str) for p in perms)):
+        raise Invalid('permissions must be a list like ["notify", "exec:git"]')
+    for p in perms:
+        check_permission(p)
+
+    main = d / "main.lua"
+    lua_functions = None
+    if main.is_file():
+        src = main.read_text()
+        r = subprocess.run(["luac", "-p", "-"], input=src, capture_output=True, text=True)
+        if r.returncode:
+            raise Invalid("main.lua: " + r.stderr.strip().replace("luac: stdin:", "line "))
+        lua_functions = lua_function_names(src)
+        # Plain mistakes the sandbox would stop at run time anyway, caught now.
+        for bad, why in ((r"\bio\.", "io (files): use archelon.data"),
+                         (r"\bos\.(execute|remove|rename|getenv|exit|tmpname)\b", "os.execute and friends: use archelon.run"),
+                         (r"\b(dofile|loadfile|loadstring)\b", "loading other code"),
+                         (r"\bdebug\.", "the debug library")):
+            if re.search(bad, src):
+                raise Invalid(f"main.lua uses {why} (not available to plugins)")
+
+    for i, s in enumerate(m.get("beacon", [])):
+        w = f"Beacon entry {i + 1}"
+        if not isinstance(s, dict):
+            raise Invalid(f"{w}: must be a [[beacon]] table")
+        only_keys(w, s, ["title", "subtitle", "keywords", "icon", "action", "confirm"])
+        need(w, s, "title", str)
+        if "keywords" in s and not (isinstance(s["keywords"], list) and all(isinstance(k, str) for k in s["keywords"])):
+            raise Invalid(f"{w}: keywords must be a list of words")
+        for k in ("subtitle", "icon"):
+            if k in s and not isinstance(s[k], str):
+                raise Invalid(f"{w}: {k} must be text")
+        if "confirm" in s and not isinstance(s["confirm"], bool):
+            raise Invalid(f"{w}: confirm must be true or false")
+        if "action" not in s:
+            raise Invalid(f"{w}: action is required")
+        check_action(w, s["action"], lua_functions, perms)
+    for i, b in enumerate(m.get("bind", [])):
+        w = f"shortcut {i + 1}"
+        if not isinstance(b, dict):
+            raise Invalid(f"{w}: must be a [[bind]] table")
+        only_keys(w, b, ["keys", "action", "description"])
+        keys = need(w, b, "keys", str)
+        if not re.match(r"^[A-Za-z0-9_]+( \+ [A-Za-z0-9_]+)*$", keys):
+            raise Invalid(f'{w}: keys "{keys}" should look like "SUPER + ALT + F"')
+        if "action" not in b:
+            raise Invalid(f"{w}: action is required")
+        check_action(w, b["action"], lua_functions, perms)
+    for i, h in enumerate(m.get("hook", [])):
+        w = f"hook {i + 1}"
+        if not isinstance(h, dict):
+            raise Invalid(f"{w}: must be a [[hook]] table")
+        only_keys(w, h, ["event", "action"])
+        ev = need(w, h, "event", str)
+        if ev not in EVENTS:
+            raise Invalid(f'{w}: unknown event "{ev}" (known: {", ".join(EVENTS)})')
+        if ev in EVENT_PERMISSIONS and EVENT_PERMISSIONS[ev] not in perms:
+            raise Invalid(f'{w}: the {ev} event needs the "{EVENT_PERMISSIONS[ev]}" permission')
+        if "action" not in h:
+            raise Invalid(f"{w}: action is required")
+        check_action(w, h["action"], lua_functions, perms)
+    for name, s in m.get("settings", {}).items():
+        w = f"setting {name}"
+        if not NAME_RE.match(name) or not isinstance(s, dict):
+            raise Invalid(f"{w}: settings are [settings.<name>] tables, names like focus_minutes")
+        only_keys(w, s, ["type", "default", "label", "min", "max", "choices"])
+        t = need(w, s, "type", str)
+        if t not in ("int", "float", "bool", "string", "choice"):
+            raise Invalid(f"{w}: type is int, float, bool, string or choice")
+        if "default" not in s:
+            raise Invalid(f"{w}: default is required")
+        check_setting_value(name, s, s["default"])
+    check_widgets(m, lua_functions, perms)
+    check_providers(m, lua_functions)
+    check_settings_page(m, lua_functions, perms)
+    if lua_functions is not None and not lua_used(m):
+        raise Invalid("main.lua isn't used: no Beacon entry, shortcut, hook, widget, search or "
+                      "settings page names one of its functions")
+    m["_dir"] = str(d)
+    return m
+
+
+def lua_used(m):
+    acts = [x.get("action") for x in m.get("beacon", []) + m.get("bind", []) + m.get("hook", [])]
+    for w in m.get("widget", []):
+        acts += [w.get("update"), w.get("click"), w.get("right_click")]
+    acts += [p.get("search") for p in m.get("beacon_provider", [])]
+    acts += [r.get("run") for r in m.get("settings_page", [])]
+    return any(isinstance(a, str) for a in acts)
+
+
+def need_function(where, key, val, lua_functions):
+    """A key naming one of main.lua's functions (update = "status", search = "find")."""
+    if not isinstance(val, str) or not NAME_RE.match(val):
+        raise Invalid(f'{where}: {key} names a function in main.lua, like {key} = "status"')
+    if lua_functions is None:
+        raise Invalid(f'{where}: {key} = "{val}" is a Lua function, but there\'s no main.lua')
+    if val not in lua_functions:
+        raise Invalid(f"{where}: main.lua has no function {val}")
+
+
+def check_widgets(m, lua_functions, perms):
+    seen = set()
+    for i, w in enumerate(m.get("widget", [])):
+        wh = f"widget {i + 1}"
+        if not isinstance(w, dict):
+            raise Invalid(f"{wh}: must be a [[widget]] table")
+        only_keys(wh, w, ["id", "where", "title", "icon", "update", "every", "events", "click", "right_click"])
+        wid = need(wh, w, "id", str)
+        if not WIDGET_ID_RE.match(wid):
+            raise Invalid(f'{wh}: id "{wid}": lower-case letters, digits, - and _ (1-40)')
+        if wid in seen:
+            raise Invalid(f'{wh}: id "{wid}" is used twice')
+        seen.add(wid)
+        wh = f'widget "{wid}"'
+        where = w.get("where")
+        places = [where] if isinstance(where, str) else where
+        if not (isinstance(places, list) and places and all(isinstance(p, str) for p in places)):
+            raise Invalid(f'{wh}: where is one of {", ".join(WHERE)}, or a list of them')
+        for p in places:
+            if p not in WHERE:
+                raise Invalid(f'{wh}: unknown place "{p}" (where: {", ".join(WHERE)})')
+        need(wh, w, "title", str)
+        if "icon" in w and not isinstance(w["icon"], str):
+            raise Invalid(f"{wh}: icon must be a Material Symbols name")
+        if "update" in w:
+            need_function(wh, "update", w["update"], lua_functions)
+        if "every" in w:
+            e = w["every"]
+            if not isinstance(e, int) or isinstance(e, bool) or not MIN_EVERY <= e <= 86400:
+                raise Invalid(f"{wh}: every is whole seconds, {MIN_EVERY} or more")
+            if "update" not in w:
+                raise Invalid(f"{wh}: every needs an update function to call")
+        if "events" in w:
+            evs = w["events"]
+            if not (isinstance(evs, list) and all(isinstance(e, str) for e in evs)):
+                raise Invalid(f'{wh}: events is a list like ["lock", "theme-set"]')
+            for e in evs:
+                if e not in EVENTS:
+                    raise Invalid(f'{wh}: unknown event "{e}" (known: {", ".join(EVENTS)})')
+                if e in EVENT_PERMISSIONS and EVENT_PERMISSIONS[e] not in perms:
+                    raise Invalid(f'{wh}: the {e} event needs the "{EVENT_PERMISSIONS[e]}" permission')
+            if "update" not in w:
+                raise Invalid(f"{wh}: events needs an update function to call")
+        for k in ("click", "right_click"):
+            if k in w:
+                check_action(f"{wh} {k}", w[k], lua_functions, perms)
+        if "update" not in w and "click" not in w:
+            raise Invalid(f"{wh}: needs an update function (what it shows) or a click action, or both")
+
+
+def check_providers(m, lua_functions):
+    seen = set()
+    for i, p in enumerate(m.get("beacon_provider", [])):
+        wh = f"beacon_provider {i + 1}"
+        if not isinstance(p, dict):
+            raise Invalid(f"{wh}: must be a [[beacon_provider]] table")
+        only_keys(wh, p, ["id", "name", "icon", "search", "prefix", "debounce"])
+        pid = need(wh, p, "id", str)
+        if not WIDGET_ID_RE.match(pid):
+            raise Invalid(f'{wh}: id "{pid}": lower-case letters, digits, - and _ (1-40)')
+        if pid in seen:
+            raise Invalid(f'{wh}: id "{pid}" is used twice')
+        seen.add(pid)
+        for k in ("name", "icon"):
+            if k in p and not isinstance(p[k], str):
+                raise Invalid(f"{wh}: {k} must be text")
+        if "search" not in p:
+            raise Invalid(f"{wh}: search is required (a function in main.lua that gets ctx.query)")
+        need_function(wh, "search", p["search"], lua_functions)
+        if "prefix" in p and not (isinstance(p["prefix"], str) and re.match(r"^[a-z0-9]{1,12}$", p["prefix"])):
+            raise Invalid(f'{wh}: prefix is one short word, lower-case letters and digits (like "gh")')
+        if "debounce" in p:
+            d_ = p["debounce"]
+            if not isinstance(d_, int) or isinstance(d_, bool) or not 0 <= d_ <= 2000:
+                raise Invalid(f"{wh}: debounce is milliseconds, 0 to 2000")
+
+
+def check_settings_page(m, lua_functions, perms):
+    rows = m.get("settings_page", [])
+    if not isinstance(rows, list):
+        raise Invalid("settings_page: each row is a [[settings_page]] table")
+    specs = m.get("settings", {})
+    extra = ["label", "hint", "when", "min", "max", "step", "unit", "labels", "placeholder", "run", "confirm", "icon"]
+    allowed = {"group": ["hint"], "toggle": ["label", "hint", "when"],
+               "slider": ["label", "hint", "when", "min", "max", "step", "unit"],
+               "choice": ["label", "hint", "when", "labels"], "text": ["label", "hint", "when", "placeholder"],
+               "action": ["hint", "when", "run", "confirm", "icon"], "info": ["when"]}
+    types = {"toggle": ("bool",), "slider": ("int", "float"), "choice": ("choice",), "text": ("string",)}
+    for i, r in enumerate(rows):
+        wh = f"settings_page row {i + 1}"
+        if not isinstance(r, dict):
+            raise Invalid(f"{wh}: must be a [[settings_page]] table")
+        kinds = [k for k in ROW_KINDS if k in r]
+        if len(kinds) != 1:
+            raise Invalid(f"{wh}: needs exactly one of {', '.join(ROW_KINDS)}"
+                          + (f" (has {', '.join(kinds)})" if kinds else ""))
+        k = kinds[0]
+        only_keys(f"{wh} ({k})", r, [k] + allowed[k])
+        if not isinstance(r[k], str) or not r[k]:
+            raise Invalid(f"{wh}: {k} must be text")
+        for key in ("label", "hint", "unit", "placeholder", "icon"):
+            if key in r and not isinstance(r[key], str):
+                raise Invalid(f"{wh}: {key} must be text")
+        if k in types:
+            spec = specs.get(r[k])
+            if spec is None:
+                raise Invalid(f"{wh}: {k} = \"{r[k]}\" isn't one of its [settings.<name>]")
+            if spec["type"] not in types[k]:
+                raise Invalid(f"{wh}: a {k} row needs a {' or '.join(types[k])} setting; {r[k]} is {spec['type']}")
+        if k == "slider":
+            for key in ("min", "max", "step"):
+                if key in r and (not isinstance(r[key], (int, float)) or isinstance(r[key], bool)):
+                    raise Invalid(f"{wh}: {key} must be a number")
+            if ("min" not in r and "min" not in spec) or ("max" not in r and "max" not in spec):
+                raise Invalid(f"{wh}: a slider needs min and max (on the row or on [settings.{r[k]}])")
+        if k == "choice" and "labels" in r:
+            if not (isinstance(r["labels"], list) and len(r["labels"]) == len(spec["choices"])
+                    and all(isinstance(x, str) for x in r["labels"])):
+                raise Invalid(f"{wh}: labels is one label per choice ({len(spec['choices'])})")
+        if k == "action":
+            if "run" not in r:
+                raise Invalid(f"{wh}: an action row needs run = (an action)")
+            check_action(wh, r["run"], lua_functions, perms)
+            if "confirm" in r and not isinstance(r["confirm"], bool):
+                raise Invalid(f"{wh}: confirm must be true or false")
+        if "when" in r:
+            mt = re.match(r"^!?([A-Za-z_][A-Za-z0-9_]*)((!=|=).*)?$", r["when"]) if isinstance(r["when"], str) else None
+            if not mt or mt.group(1) not in specs:
+                raise Invalid(f'{wh}: when is "setting", "!setting", "setting=value" or "setting!=value", '
+                              f"with one of its [settings.<name>]")
+
+
+def check_setting_value(name, s, val):
+    t = s["type"]
+    ok = {"int": isinstance(val, int) and not isinstance(val, bool),
+          "float": isinstance(val, (int, float)) and not isinstance(val, bool),
+          "bool": isinstance(val, bool), "string": isinstance(val, str),
+          "choice": isinstance(val, str)}[t]
+    if not ok:
+        raise Invalid(f"setting {name}: {val!r} isn't a {t}")
+    if t in ("int", "float"):
+        if "min" in s and val < s["min"] or "max" in s and val > s["max"]:
+            raise Invalid(f"setting {name}: {val} is outside {s.get('min', '')}..{s.get('max', '')}")
+    if t == "choice":
+        ch = s.get("choices")
+        if not (isinstance(ch, list) and ch):
+            raise Invalid(f"setting {name}: a choice needs choices = [...]")
+        if val not in ch:
+            raise Invalid(f"setting {name}: {val!r} isn't one of {ch}")
+
+
+# ---- state ---------------------------------------------------------------------------
+def load_state():
+    try:
+        s = json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        s = {}
+    s.setdefault("disabled", [])
+    s.setdefault("granted", {})
+    s.setdefault("sources", {})
+    s.setdefault("settings", {})
+    return s
+
+
+def save_state(s):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=2, sort_keys=True))
+    tmp.replace(STATE_FILE)
+
+
+def discover():
+    """{id: (kind, manifest or error text)}: your own over installed over built-in."""
+    found = {}
+    for kind, base in (("built-in", SYSTEM_DIR), ("installed", INSTALLED_DIR), ("yours", DEV_DIR)):
+        if not base.is_dir():
+            continue
+        for d in sorted(base.iterdir()):
+            if not (d / "plugin.toml").is_file():
+                continue
+            try:
+                m = load_manifest(d)
+                if m["id"] != d.name:
+                    raise Invalid(f'its folder is {d.name} but its id is "{m["id"]}"; they must match')
+                found[m["id"]] = (kind, m)
+            except Invalid as e:
+                found[d.name] = (kind, str(e))
+    return found
+
+
+def granted(state, kind, m):
+    """Built-in plugins, and your own (your code, in your folder), have what they declare;
+    installed ones what you granted when installing (and still declare)."""
+    declared = set(m.get("permissions", []))
+    if kind in ("built-in", "yours"):
+        return declared
+    return declared & set(state["granted"].get(m["id"], []))
+
+
+def why_off(state, kind, m, have=None):
+    """Why an installed, valid plugin isn't running, or None when it is."""
+    if m["id"] in state["disabled"]:
+        return "disabled"
+    have = have or archelon_version()
+    # Built-in plugins come with this Archelon: no version to check.
+    if kind != "built-in" and "archelon" in m and not satisfies(have, m["archelon"]):
+        return f'needs Archelon {m["archelon"]}'
+    missing = set(m.get("permissions", [])) - granted(state, kind, m)
+    if missing:
+        return "needs permission: " + ", ".join(sorted(missing)) + f" (archelon-plugin update {m['id']})"
+    return None
+
+
+def enabled_plugins(state=None):
+    state = state or load_state()
+    have = archelon_version()
+    out = {}
+    for pid, (kind, m) in discover().items():
+        if isinstance(m, str) or pid in state["disabled"]:
+            continue
+        if kind != "built-in" and "archelon" in m and not satisfies(have, m["archelon"]):
+            continue
+        if set(m.get("permissions", [])) - granted(state, kind, m):
+            continue        # it wants permissions you haven't granted (a new version)
+        out[pid] = (kind, m)
+    return out
+
+
+# ---- the generated files: Beacon's index, the shortcuts --------------------------
+def action_argv(pid, action):
+    return [SELF, "run", pid, action] if isinstance(action, str) else [SELF, "run", pid, "--inline", json.dumps(action)]
+
+
+def widget_defs(pid, m):
+    """What the shell needs to place and draw a plugin's widgets (index.json, serve)."""
+    out = []
+    for w in m.get("widget", []):
+        where = w["where"] if isinstance(w["where"], list) else [w["where"]]
+        out.append({"key": f"plugin:{pid}:{w['id']}", "plugin": pid, "pluginName": m["name"], "id": w["id"],
+                    "where": where, "title": w["title"], "icon": w.get("icon", "extension"),
+                    "every": w.get("every", 0), "events": w.get("events", []), "update": "update" in w,
+                    "click": "click" in w, "rightClick": "right_click" in w})
+    return out
+
+
+def provider_defs(pid, m):
+    return [{"key": f"plugin:{pid}:{p['id']}", "plugin": pid, "pluginName": m["name"], "id": p["id"],
+             "name": p.get("name", m["name"]), "icon": p.get("icon", "extension"), "prefix": p.get("prefix", ""),
+             "debounce": p.get("debounce", 200)} for p in m.get("beacon_provider", [])]
+
+
+def settings_page_rows(pid, m):
+    """Its [[settings_page]] rows, actions turned into what runs them."""
+    rows = []
+    for r in m.get("settings_page", []):
+        r = dict(r)
+        if "run" in r:
+            r["run"] = action_argv(pid, r["run"])
+        rows.append(r)
+    return rows
+
+
+def rebuild(quiet=False):
+    state = load_state()
+    entries, binds, widgets, providers = [], [], [], []
+    for pid, (kind, m) in sorted(enabled_plugins(state).items()):
+        widgets += widget_defs(pid, m)
+        providers += provider_defs(pid, m)
+        for i, s in enumerate(m.get("beacon", [])):
+            entries.append({
+                "id": f"plugin-{pid}-{i}", "plugin": pid, "pluginName": m["name"], "builtIn": kind == "built-in",
+                "title": s["title"], "subtitle": s.get("subtitle", m["name"]), "icon": s.get("icon", "extension"),
+                "keywords": s.get("keywords", []) + [m["name"].lower()], "confirm": s.get("confirm", False),
+                "run": action_argv(pid, s["action"]),
+            })
+        for b in m.get("bind", []):
+            binds.append((b["keys"], action_argv(pid, b["action"]), f'{m["name"]}: {b.get("description", "")}'.rstrip(": ")))
+    # For Beacon's Plugins pages: every plugin (with why it's off, if it is), what it
+    # adds, and the curated list to install from.
+    plugins = []
+    on = enabled_plugins(state)
+    for pid, (kind, m) in sorted(discover().items()):
+        if isinstance(m, str):
+            plugins.append({"id": pid, "kind": kind, "error": m, "enabled": False})
+            continue
+        why = why_off(state, kind, m)
+        plugins.append({
+            "id": pid, "kind": kind, "name": m["name"], "version": m["version"],
+            "description": m.get("description", ""), "enabled": pid in on, "why": why,
+            "disabled": pid in state["disabled"], "source": state["sources"].get(pid, ""),
+            "permissions": describe_permissions(m.get("permissions", [])),
+            "actions": [{"title": s_["title"], "icon": s_.get("icon", "extension"), "run": action_argv(pid, s_["action"]),
+                         "confirm": s_.get("confirm", False)} for s_ in m.get("beacon", [])],
+            "shortcuts": [b["keys"] for b in m.get("bind", [])],
+            "hooks": [h["event"] for h in m.get("hook", [])],
+            "widgets": widget_defs(pid, m),
+            "providers": provider_defs(pid, m),
+            "settings": m.get("settings", {}),
+            "settingsPage": settings_page_rows(pid, m),
+        })
+    cat = [{"id": c_["id"], "name": c_.get("name", c_["id"]), "description": c_.get("description", ""),
+            "source": c_["source"], "installed": c_["id"] in discover()} for c_ in catalog()]
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = INDEX_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"entries": entries, "plugins": plugins, "catalog": cat,
+                               "widgets": widgets, "providers": providers}, indent=1))
+    tmp.replace(INDEX_FILE)
+
+    lines = ["-- Generated by archelon-plugin from your enabled plugins' shortcuts. Don't edit:",
+             "-- archelon-plugin rebuild writes it again. Your own shortcuts go in binds.lua.",
+             "local function bind(keys, argv, desc)",
+             "  local ok, err = pcall(hl.bind, keys, hl.dsp.exec_cmd(argv), { description = desc })",
+             "  if not ok then hl.notify(\"Plugin shortcut \" .. keys .. \": \" .. tostring(err)) end",
+             "end"]
+    for keys, argv, desc in binds:
+        cmd = " ".join(shell_quote(a) for a in argv)
+        lines.append(f"bind({lua_str(keys)}, {lua_str(cmd)}, {lua_str(desc)})")
+    text = "\n".join(lines) + "\n"
+    changed = not HYPR_FILE.is_file() or HYPR_FILE.read_text() != text
+    if changed:
+        HYPR_FILE.parent.mkdir(parents=True, exist_ok=True)
+        HYPR_FILE.write_text(text)
+        if shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            subprocess.run(["hyprctl", "reload"], capture_output=True)
+    if not quiet:
+        print(f"{len(entries)} Beacon entries, {len(binds)} shortcuts, {len(widgets)} widgets, "
+              f"{len(providers)} search providers")
+
+
+def shell_quote(s):
+    return s if re.match(r"^[A-Za-z0-9_./:=+-]+$", s) else "'" + s.replace("'", "'\\''") + "'"
+
+
+def lua_str(s):
+    return json.dumps(s)    # a JSON string is a valid Lua string literal for what's written here
+
+
+# ---- running actions -------------------------------------------------------------------
+def setting_value(state, m, name):
+    spec = m.get("settings", {}).get(name)
+    if spec is None:
+        raise PermissionError(f"plugin.toml has no setting {name}")
+    return state["settings"].get(m["id"], {}).get(name, spec["default"])
+
+
+def allowed_exec(perms, argv):
+    prog = os.path.basename(argv[0])
+    return "exec" in perms or f"exec:{prog}" in perms
+
+
+def poke_shell(*args):
+    """Tell the running shell something (archelon-shell ipc call archelonPlugins ...);
+    quietly nothing without a shell."""
+    if not shutil.which("archelon-shell"):
+        return False
+    try:
+        r = subprocess.run(["archelon-shell", "ipc", "call", "archelonPlugins", *[str(a) for a in args]],
+                           capture_output=True, timeout=5)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def shell_osd(pid, icon, text, level):
+    poke_shell("osd", icon, text, -1 if level is None else level)
+
+
+def broker(op, req, pid, m, perms, state, osd=shell_osd):
+    """Carry out one request from a plugin's Lua, if its permissions allow it. `osd` shows an
+    on-screen indicator: through IPC for a one-off run, on serve's stdout under serve."""
+    def need(p):
+        if p not in perms:
+            raise PermissionError(f'needs the "{p}" permission')
+    if op == "log":
+        log(pid, req.get("text", ""))
+        return None
+    if op == "notify":
+        need("notify")
+        args = ["notify-send", "-a", m["name"], req["title"]] + ([req["body"]] if req.get("body") else [])
+        subprocess.run(args, capture_output=True)
+        return True
+    if op in ("run", "spawn"):
+        argv = req["argv"]
+        if not argv or not allowed_exec(perms, argv):
+            raise PermissionError(f'running {os.path.basename(argv[0]) if argv else "nothing"} needs "exec:{os.path.basename(argv[0]) if argv else ""}"')
+        if op == "spawn":
+            subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=ACTION_TIMEOUT)
+        return {"exit": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
+    if op == "open":
+        need("open")
+        subprocess.Popen(["xdg-open", req["target"]], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    if op == "clipboard_set":
+        need("clipboard")
+        subprocess.run(["wl-copy"], input=req["text"], text=True)
+        return True
+    if op == "clipboard_get":
+        need("clipboard")
+        return subprocess.run(["wl-paste", "-n"], capture_output=True, text=True).stdout
+    if op == "setting":
+        return setting_value(load_state(), m, req["name"])
+    if op == "osd":
+        need("osd")
+        icon, text, level = req.get("icon"), req.get("text"), req.get("level")
+        if not isinstance(icon, str) or not isinstance(text, str):
+            raise PermissionError("osd takes an icon name and text")
+        if level is not None:
+            if not isinstance(level, (int, float)) or isinstance(level, bool):
+                raise PermissionError("osd's level is a number from 0 to 1")
+            level = max(0.0, min(1.0, float(level)))
+        osd(pid, icon[:60], text[:120], level)
+        return True
+    if op in ("data_read", "data_write"):
+        name = req["name"]
+        if not FILE_RE.match(name):
+            raise PermissionError(f'"{name}" isn\'t a plain file name (letters, digits, . _ -)')
+        f = DATA_DIR / pid / name
+        if op == "data_read":
+            return f.read_text() if f.is_file() else None
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(req["text"])
+        return True
+    if op == "later":
+        need("timer")
+        secs = max(1, int(req["seconds"]))
+        action = req["action"]
+        if not NAME_RE.match(action):
+            raise PermissionError(f'"{action}" isn\'t an action name')
+        subprocess.run(["systemd-run", "--user", "--quiet", f"--on-active={secs}",
+                        f"--unit=archelon-plugin-{pid}-{action}-{int(time.time())}", SELF, "run", pid, action],
+                       capture_output=True)
+        return True
+    if op == "pick_file":
+        need("pick-file")
+        action = req["action"]
+        if not NAME_RE.match(action):
+            raise PermissionError(f'"{action}" isn\'t an action name')
+        # A choice takes as long as the person takes: asked apart from this run, which
+        # may end; the action runs when (and only if) they chose.
+        subprocess.Popen([SELF, "_pick", pid, action, json.dumps(req.get("options") or {})],
+                         start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    if op == "http_get":
+        u = urllib.parse.urlparse(req["url"])
+        if u.scheme != "https" or not u.hostname:
+            raise PermissionError("http_get takes https:// links")
+        need(f"net:{u.hostname}")
+        with urllib.request.urlopen(req["url"], timeout=20) as r:
+            return {"status": r.status, "body": r.read(2_000_000).decode("utf-8", "replace")}
+    raise PermissionError(f"unknown request {op}")
+
+
+def pick_file(o):
+    """Archelon's file picker (archelon-file-picker) with a plugin's options; the paths
+    chosen, [] when cancelled."""
+    argv = [os.environ.get("ARCHELON_FILE_PICKER", "archelon-file-picker")]
+    mode = o.get("mode")
+    if mode in ("save", "folder"):
+        argv.append("--" + mode)
+    for flag in ("multiple", "images"):
+        if o.get(flag) is True:
+            argv.append("--" + flag)
+    for key in ("title", "name", "path"):
+        if isinstance(o.get(key), str) and o[key]:
+            argv += ["--" + key, o[key]]
+    filters = o.get("filters")
+    for f in (filters.values() if isinstance(filters, dict) else filters or []):
+        if isinstance(f, str) and f:
+            argv += ["--filter", f]
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True)
+    except OSError:
+        return []
+    return [p for p in r.stdout.split("\n") if p.startswith("/")] if r.returncode == 0 else []
+
+
+def declared_actions(m):
+    """Every action its plugin.toml names (only these run as inline actions)."""
+    out = [x["action"] for x in m.get("beacon", []) + m.get("bind", []) + m.get("hook", [])]
+    for w in m.get("widget", []):
+        out += [w[k] for k in ("click", "right_click") if k in w]
+    out += [r["run"] for r in m.get("settings_page", []) if "run" in r]
+    return out
+
+
+def run_inline(m, perms, a):
+    (k, v), = a.items()
+    if k == "run":
+        if not allowed_exec(perms, v):
+            raise PermissionError(f"may not run {v[0]}")
+        subprocess.Popen(v, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif k == "open":
+        subprocess.Popen(["xdg-open", v], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif k == "notify":
+        subprocess.run(["notify-send", "-a", m["name"], m["name"], v], capture_output=True)
+
+
+def run_action(pid, action, inline=None, args=None):
+    state = load_state()
+    plugins = enabled_plugins(state)
+    if pid not in plugins:
+        die(f"{pid} isn't installed and enabled (archelon-plugin list)")
+    kind, m = plugins[pid]
+    perms = granted(state, kind, m)
+
+    if inline is not None:
+        a = json.loads(inline)
+        # Only actions the manifest itself declares run inline.
+        if a not in declared_actions(m):
+            die(f"{pid}: that inline action isn't in its plugin.toml")
+        (k, v), = a.items()
+        if k == "run":
+            if not allowed_exec(perms, v):
+                die(f"{pid} may not run {v[0]}")
+            subprocess.Popen(v, start_new_session=True)
+        elif k == "open":
+            subprocess.Popen(["xdg-open", v], start_new_session=True)
+        elif k == "notify":
+            subprocess.run(["notify-send", "-a", m["name"], m["name"], v])
+        return 0
+    rc = run_lua_action(pid, action, m, perms, state, args)
+    # Its widgets may show something else now (a timer started): the shell asks again.
+    if m.get("widget"):
+        poke_shell("refresh", pid)
+    return rc
+
+
+def run_lua_action(pid, action, m, perms, state, args):
+    if not NAME_RE.match(action):
+        die(f'"{action}" isn\'t an action name')
+    ctx = json.dumps({"args": args or [], "plugin": {"id": pid, "version": m["version"]},
+                      "archelon": archelon_version() or ""})
+    p = subprocess.Popen(["lua", str(RUNTIME), m["_dir"], action, ctx], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                         env={"PATH": "/usr/bin:/bin", "LANG": os.environ.get("LANG", "C.UTF-8")})
+    deadline = time.time() + ACTION_TIMEOUT
+    try:
+        for line in p.stdout:
+            if time.time() > deadline:
+                p.kill()
+                log(pid, f"{action}: stopped after {ACTION_TIMEOUT} s")
+                return 1
+            if not line.startswith("\x1eREQ "):
+                log(pid, line.rstrip("\n"))
+                continue
+            try:
+                req = json.loads(line[5:])
+                reply = {"result": broker(req.get("op"), req, pid, m, perms, state)}
+            except PermissionError as e:
+                reply = {"error": f"{pid}: {e}"}
+                log(pid, f"{action}: refused: {e}")
+            except Exception as e:       # noqa: BLE001 - the plugin gets the message
+                reply = {"error": f"{pid}: {e}"}
+            p.stdin.write(json.dumps(reply) + "\n")
+            p.stdin.flush()
+    finally:
+        err = p.stderr.read()
+        p.wait()
+    if p.returncode:
+        # Lua prints "lua: <message>", then a stack traceback: the message is what matters.
+        lines = [l for l in err.strip().splitlines() if l.strip()]
+        msg = lines[0].removeprefix("lua: ") if lines else f"exit {p.returncode}"
+        log(pid, f"{action} failed: {msg}")
+        if sys.stderr.isatty():
+            print(f"{pid}: {action} failed: {msg}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def emit(event, args):
+    if event not in EVENTS:
+        die(f'unknown event "{event}" (known: {", ".join(EVENTS)})')
+    rc = 0
+    for pid, (kind, m) in sorted(enabled_plugins().items()):
+        for h in m.get("hook", []):
+            if h["event"] != event:
+                continue
+            if isinstance(h["action"], str):
+                rc |= run_action(pid, h["action"], args=args)
+            else:
+                rc |= run_action(pid, None, inline=json.dumps(h["action"]))
+    # Widgets that listen for it, in the shell (serve runs their update).
+    poke_shell("event", event, json.dumps(args))
+    return rc
+
+
+def set_setting(pid, name, raw):
+    found = discover().get(pid)
+    if not found or isinstance(found[1], str):
+        die(f"no plugin {pid} (archelon-plugin list)")
+    spec = found[1].get("settings", {}).get(name)
+    if spec is None:
+        die(f"{pid} has no setting {name} (its plugin.toml: [settings.<name>])")
+    try:
+        val = json.loads(raw)
+    except ValueError:
+        val = raw
+    if spec["type"] in ("string", "choice") and not isinstance(val, str):
+        val = raw
+    if spec["type"] == "float" and isinstance(val, int) and not isinstance(val, bool):
+        val = float(val)
+    try:
+        check_setting_value(name, spec, val)
+    except Invalid as e:
+        die(str(e))
+    state = load_state()
+    state["settings"].setdefault(pid, {})[name] = val
+    save_state(state)
+    print(f"  {pid}: {name} = {json.dumps(val)}")
+    return 0
+
+
+# ---- serve: plugins for the shell, kept running ----------------------------------------------
+# The shell (Services/ArchelonPluginHost.qml) runs `archelon-plugin serve` once. It keeps each
+# enabled plugin's main.lua loaded in its own Lua process (plugin-runtime.lua --serve), so a
+# widget refreshing every few seconds costs a function call, not a process.
+#
+#   stdout, one JSON object a line:
+#     {"type": "ready", "widgets": [...], "providers": [...]}        at start and after a reload
+#     {"type": "widget", "key": "plugin:focus:timer", "data": {...}}  or "error": "..."
+#     {"type": "results", "key": "plugin:gh:repos", "query": "gh arch", "results": [...]}
+#     {"type": "osd", "plugin": "focus", "icon": "timer", "text": "...", "level": 0.4 | null}
+#   stdin, one JSON object a line:
+#     {"op": "click", "widget": key, "button": "left" | "right", "row": 0}   row: the row clicked, if one
+#     {"op": "query", "text": "what's typed"}        (debounced per provider, here)
+#     {"op": "activate", "plugin": id, "action": "fn", "args": [...]}   a search result chosen
+#     {"op": "refresh"} | {"op": "refresh", "widget": key} | {"op": "refresh", "plugin": id}
+#     {"op": "event", "event": "lock", "args": [...], "hooks": true}  hooks: false only refreshes widgets
+#     {"op": "reload"}                    (also by itself when index.json or state.json change)
+# It ends when stdin closes.
+class PluginError(Exception):
+    pass
+
+
+def widget_data(v):
+    """What a widget's update returned, checked: {text, icon, title, tooltip, value, on, urgent, hidden,
+    steps, rows, mark}."""
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        raise PluginError('update must return a table like {text = "3:20", icon = "timer"}')
+    extra = set(v) - set(WIDGET_FIELDS)
+    if extra:
+        raise PluginError(f"update returned unknown key(s) {', '.join(sorted(extra))} "
+                          f"(allowed: {', '.join(WIDGET_FIELDS)})")
+    out = {}
+    for k, t in WIDGET_FIELDS.items():
+        if k not in v:
+            continue
+        val = v[k]
+        if k == "steps":
+            out[k] = widget_steps(val)
+        elif k == "rows":
+            out[k] = widget_rows(val)
+        elif t is float:
+            if not isinstance(val, (int, float)) or isinstance(val, bool):
+                raise PluginError(f"update's {k} must be a number from 0 to 1")
+            out[k] = max(0.0, min(1.0, float(val)))
+        elif t is bool:
+            if not isinstance(val, bool):
+                raise PluginError(f"update's {k} must be true or false")
+            out[k] = val
+        else:
+            if not isinstance(val, str):
+                raise PluginError(f"update's {k} must be text")
+            out[k] = val[:500 if k == "tooltip" else 120]
+    if "mark" in out and out["mark"] not in MARKS:
+        raise PluginError(f"update's mark is one of {', '.join(MARKS)}")
+    return out
+
+
+def as_list(val, what):
+    """A Lua list arrives as a list; an empty table as {}."""
+    if val == {}:
+        return []
+    if not isinstance(val, list):
+        raise PluginError(f"update's {what} must be a list")
+    return val
+
+
+def widget_steps(val):
+    """steps: the stages of something in order, each one of STATES."""
+    steps = as_list(val, "steps")
+    for st in steps:
+        if st not in STATES:
+            raise PluginError(f"update's steps are each one of {', '.join(STATES)}")
+    return steps[:MAX_STEPS]
+
+
+def widget_rows(val):
+    """rows: lines on the desktop card, each {text, detail, icon, state, open, steps}."""
+    out = []
+    for i, r in enumerate(as_list(val, "rows")[:MAX_ROWS]):
+        where = f"update's row {i + 1}"
+        if not isinstance(r, dict) or not isinstance(r.get("text"), str) or not r["text"]:
+            raise PluginError(f'{where} must be a table with a text, like {{text = "website", state = "ok"}}')
+        extra = set(r) - set(ROW_FIELDS)
+        if extra:
+            raise PluginError(f"{where} has unknown key(s) {', '.join(sorted(extra))} (allowed: {', '.join(ROW_FIELDS)})")
+        row = {}
+        for k in ROW_FIELDS:
+            if k not in r:
+                continue
+            if k == "steps":
+                row[k] = widget_steps(r[k])
+                continue
+            if not isinstance(r[k], str):
+                raise PluginError(f"{where}: {k} must be text")
+            row[k] = r[k][:2000 if k == "open" else 120]
+        if "state" in row and row["state"] not in STATES:
+            raise PluginError(f"{where}: state is one of {', '.join(STATES)}")
+        out.append(row)
+    return out
+
+
+def search_results(v):
+    """What a provider's search returned: a list of {title, subtitle, icon, action, args, copy}."""
+    if v is None or v == {}:
+        return []
+    if not isinstance(v, list):
+        raise PluginError('search must return a list like {{title = "...", action = "open_it"}}')
+    out = []
+    for i, r in enumerate(v[:20]):
+        if not isinstance(r, dict) or not isinstance(r.get("title"), str):
+            raise PluginError(f"search result {i + 1} needs a title")
+        extra = set(r) - set(RESULT_FIELDS)
+        if extra:
+            raise PluginError(f"search result {i + 1}: unknown key(s) {', '.join(sorted(extra))} "
+                              f"(allowed: {', '.join(RESULT_FIELDS)})")
+        item = {}
+        for k, t in RESULT_FIELDS.items():
+            if k not in r:
+                continue
+            if t is list:
+                if not isinstance(r[k], list) or not all(isinstance(a, (str, int, float)) for a in r[k]):
+                    raise PluginError(f"search result {i + 1}: args is a list of text")
+                item[k] = [str(a) for a in r[k]]
+            elif not isinstance(r[k], str):
+                raise PluginError(f"search result {i + 1}: {k} must be text")
+            else:
+                item[k] = r[k][:300]
+        if "action" in item and not NAME_RE.match(item["action"]):
+            raise PluginError(f'search result {i + 1}: action "{item["action"]}" isn\'t a function name')
+        out.append(item)
+    return out
+
+
+class Worker:
+    """One plugin's main.lua, loaded once in its own Lua process and kept running."""
+
+    def __init__(self, pid, m, perms, osd):
+        self.pid, self.m, self.perms, self.osd = pid, m, perms, osd
+        self.proc = None
+        self.lines = None
+        self.err = []
+
+    def start(self):
+        ctx = json.dumps({"plugin": {"id": self.pid, "version": self.m["version"]}})
+        self.proc = subprocess.Popen(["lua", str(RUNTIME), self.m["_dir"], "--serve", ctx], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                                     env={"PATH": "/usr/bin:/bin", "LANG": os.environ.get("LANG", "C.UTF-8")})
+        self.lines = queue.Queue()
+        self.err = []
+        proc, lines, err = self.proc, self.lines, self.err
+
+        def read():
+            for line in proc.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        def read_err():
+            for line in proc.stderr:
+                if line.strip():
+                    err.append(line.strip())
+                    del err[:-5]
+        threading.Thread(target=read, daemon=True).start()
+        threading.Thread(target=read_err, daemon=True).start()
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+        self.proc = None
+
+    def call(self, fn, ctx, timeout):
+        """Call one of main.lua's functions with ctx; its return value."""
+        if self.proc is None or self.proc.poll() is not None:
+            self.start()
+        try:
+            self.proc.stdin.write(json.dumps({"call": fn, "ctx": ctx}) + "\n")
+            self.proc.stdin.flush()
+        except OSError:
+            pass                      # it died loading main.lua: the reader says why
+        deadline = time.time() + timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.01, deadline - time.time()))
+            except queue.Empty:
+                self.stop()
+                raise PluginError(f"{fn} took longer than {timeout} s; stopped")
+            if line is None:
+                if self.proc:
+                    self.proc.wait()
+                time.sleep(0.05)      # let stderr's reader catch up
+                msg = self.err[0].removeprefix("lua: ") if self.err else "its Lua stopped"
+                self.proc = None
+                raise PluginError(msg)
+            if line.startswith("\x1eRET "):
+                reply = json.loads(line[5:])
+                if "error" in reply:
+                    raise PluginError(reply["error"])
+                return reply.get("result")
+            if not line.startswith("\x1eREQ "):
+                log(self.pid, line.rstrip("\n"))
+                continue
+            try:
+                req = json.loads(line[5:])
+                reply = {"result": broker(req.get("op"), req, self.pid, self.m, self.perms, None, osd=self.osd)}
+            except PermissionError as e:
+                reply = {"error": f"{self.pid}: {e}"}
+                log(self.pid, f"{fn}: refused: {e}")
+            except Exception as e:       # noqa: BLE001 - the plugin gets the message
+                reply = {"error": f"{self.pid}: {e}"}
+            self.proc.stdin.write(json.dumps(reply) + "\n")
+            self.proc.stdin.flush()
+
+
+class Server:
+    def __init__(self, out=None):
+        self.out = out or sys.stdout
+        self.out_lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.plugins = {}       # id -> {m, perms, sig, worker, jobs (Queue), thread}
+        self.widgets = {}       # key -> {def, plugin, spec, due}
+        self.providers = {}     # key -> {def, plugin, spec}
+        self.searches = {}      # provider key -> {due, query, text, seq}
+        self.seq = 0
+        self.queued = set()     # widget keys with an update waiting
+        self.mtimes = None
+        self.alive = True
+
+    def send(self, msg):
+        with self.out_lock:
+            try:
+                self.out.write(json.dumps(msg) + "\n")
+                self.out.flush()
+            except (OSError, ValueError):
+                self.alive = False
+
+    def osd(self, pid, icon, text, level):
+        self.send({"type": "osd", "plugin": pid, "icon": icon, "text": text, "level": level})
+
+    # -- which plugins ------------------------------------------------------------------------
+    def files_mtime(self):
+        out = []
+        for f in (INDEX_FILE, STATE_FILE):
+            try:
+                out.append(f.stat().st_mtime_ns)
+            except OSError:
+                out.append(0)
+        return tuple(out)
+
+    def reload(self):
+        self.mtimes = self.files_mtime()
+        state = load_state()
+        found = enabled_plugins(state)
+        with self.lock:
+            for pid in list(self.plugins):
+                p = self.plugins[pid]
+                if pid not in found or self.signature(*found[pid], state) != p["sig"]:
+                    p["jobs"].put(None)
+                    del self.plugins[pid]
+            for pid, (kind, m) in sorted(found.items()):
+                if pid in self.plugins or not (m.get("widget") or m.get("beacon_provider") or m.get("hook")):
+                    continue
+                perms = granted(state, kind, m)
+                p = {"m": m, "perms": perms, "sig": self.signature(kind, m, state), "jobs": queue.Queue(),
+                     "worker": Worker(pid, m, perms, self.osd) if (Path(m["_dir"]) / "main.lua").is_file() else None}
+                p["thread"] = threading.Thread(target=self.work, args=(pid, p), daemon=True)
+                p["thread"].start()
+                self.plugins[pid] = p
+            old = self.widgets
+            self.widgets, self.providers = {}, {}
+            for pid, p in self.plugins.items():
+                for d, w in zip(widget_defs(pid, p["m"]), p["m"].get("widget", [])):
+                    self.widgets[d["key"]] = {"def": d, "plugin": pid, "spec": w, "due": 0}
+                for d, s in zip(provider_defs(pid, p["m"]), p["m"].get("beacon_provider", [])):
+                    self.providers[d["key"]] = {"def": d, "plugin": pid, "spec": s}
+            self.queued -= set(old) - set(self.widgets)
+        self.send({"type": "ready", "widgets": [w["def"] for w in self.widgets.values()],
+                   "providers": [p["def"] for p in self.providers.values()]})
+        # Everything shows at once: what each widget says now (settings may have changed).
+        for key in list(self.widgets):
+            self.update(key)
+
+    def signature(self, kind, m, state):
+        main = Path(m["_dir"]) / "main.lua"
+        return (json.dumps(m, sort_keys=True, default=str), main.stat().st_mtime_ns if main.is_file() else 0,
+                sorted(granted(state, kind, m)))
+
+    # -- the work, one thread per plugin (a slow plugin holds up only itself) ---------------------
+    def work(self, pid, p):
+        while True:
+            job = p["jobs"].get()
+            if job is None:
+                if p["worker"]:
+                    p["worker"].stop()
+                return
+            try:
+                job()
+            except Exception as e:      # noqa: BLE001 - one job's failure isn't the server's
+                log(pid, f"serve: {e}")
+
+    def ctx(self, pid, **extra):
+        p = self.plugins.get(pid)
+        c = {"args": [], "plugin": {"id": pid, "version": p["m"]["version"] if p else ""},
+             "archelon": archelon_version() or ""}
+        c.update(extra)
+        return c
+
+    def call(self, pid, fn, ctx, timeout):
+        p = self.plugins.get(pid)
+        if not p or not p["worker"]:
+            raise PluginError("it has no main.lua")
+        return p["worker"].call(fn, ctx, timeout)
+
+    def update(self, key, event=None, args=None):
+        with self.lock:
+            w = self.widgets.get(key)
+            if not w or key in self.queued:
+                return
+            if w["spec"].get("every"):
+                w["due"] = time.time() + w["spec"]["every"]
+            self.queued.add(key)
+            pid, spec = w["plugin"], w["spec"]
+
+        def job():
+            with self.lock:
+                self.queued.discard(key)
+            if "update" not in spec:
+                self.send({"type": "widget", "key": key, "data": {}})
+                return
+            extra = {"widget": spec["id"]}
+            if event:
+                extra.update(event=event, args=args or [])
+            try:
+                data = widget_data(self.call(pid, spec["update"], self.ctx(pid, **extra), UPDATE_TIMEOUT))
+                w["rows"] = data.get("rows", [])
+                self.send({"type": "widget", "key": key, "data": data})
+            except PluginError as e:
+                log(pid, f"widget {spec['id']}: {e}")
+                self.send({"type": "widget", "key": key, "error": str(e)})
+        self.plugins[pid]["jobs"].put(job)
+
+    def action(self, pid, action, ctx_extra, then=None):
+        p = self.plugins.get(pid)
+        if not p:
+            return
+
+        def job():
+            try:
+                if isinstance(action, str):
+                    self.call(pid, action, self.ctx(pid, **ctx_extra), ACTION_TIMEOUT)
+                else:
+                    run_inline(p["m"], p["perms"], action)
+            except (PluginError, PermissionError) as e:
+                log(pid, f"{action if isinstance(action, str) else 'action'} failed: {e}")
+            if then:
+                then()
+        p["jobs"].put(job)
+
+    def search(self, key, seq, query, text):
+        pr = self.providers.get(key)
+        if not pr:
+            return
+        pid, spec = pr["plugin"], pr["spec"]
+
+        def job():
+            if self.searches.get(key, {}).get("seq") != seq:
+                return                       # typed on: a newer search is coming
+            try:
+                res = search_results(self.call(pid, spec["search"], self.ctx(pid, query=text, args=[text]),
+                                               UPDATE_TIMEOUT))
+            except PluginError as e:
+                log(pid, f"search {spec['id']}: {e}")
+                res = []
+            if self.searches.get(key, {}).get("seq") == seq:
+                self.send({"type": "results", "key": key, "query": query, "results": res})
+        self.plugins[pid]["jobs"].put(job)
+
+    # -- requests from the shell -------------------------------------------------------------------
+    def handle(self, req):
+        op = req.get("op")
+        if op == "click":
+            w = self.widgets.get(req.get("widget"))
+            if not w:
+                return
+            spec = w["spec"]
+            a = spec.get("right_click" if req.get("button") == "right" else "click")
+            # A click on one of its rows opens that row's link, when it has one.
+            row = req.get("row")
+            rows = w.get("rows") or []
+            if isinstance(row, int) and not isinstance(row, bool) and 0 <= row < len(rows) \
+                    and rows[row].get("open") and req.get("button", "left") == "left":
+                if "open" in self.plugins[w["plugin"]]["perms"]:
+                    a = {"open": rows[row]["open"]}
+                else:
+                    log(w["plugin"], 'a row\'s open needs the "open" permission')
+            if a is None:
+                return
+            key = req["widget"]
+            self.action(w["plugin"], a, {"widget": spec["id"], "button": req.get("button", "left")},
+                        then=lambda: self.update(key))
+        elif op == "query":
+            q = str(req.get("text", "")).strip()
+            now = time.time()
+            with self.lock:
+                for key, pr in self.providers.items():
+                    prefix = pr["spec"].get("prefix", "")
+                    if prefix:
+                        text = q[len(prefix):].strip() if q.lower().startswith(prefix + " ") else ""
+                    else:
+                        text = q
+                    self.seq += 1
+                    if not text:
+                        self.searches.pop(key, None)
+                        continue
+                    self.searches[key] = {"due": now + pr["spec"].get("debounce", 200) / 1000,
+                                          "query": q, "text": text, "seq": self.seq, "started": False}
+        elif op == "activate":
+            pid, action = req.get("plugin"), req.get("action")
+            if pid in self.plugins and isinstance(action, str) and NAME_RE.match(action):
+                args = [str(a) for a in req.get("args", []) if isinstance(a, (str, int, float))]
+                self.action(pid, action, {"args": args},
+                            then=lambda: [self.update(k) for k, w in list(self.widgets.items()) if w["plugin"] == pid])
+        elif op == "refresh":
+            for key, w in list(self.widgets.items()):
+                if req.get("widget") in (None, key) and req.get("plugin") in (None, w["plugin"]):
+                    self.update(key)
+        elif op == "event":
+            ev, args = req.get("event"), [str(a) for a in req.get("args", []) if isinstance(a, (str, int, float))]
+            if ev not in EVENTS:
+                return
+            if req.get("hooks", True):
+                for pid, p in list(self.plugins.items()):
+                    if ev in EVENT_PERMISSIONS and EVENT_PERMISSIONS[ev] not in p["perms"]:
+                        continue
+                    # A plugin's own notification doesn't wake its notification hook.
+                    if ev == "notification" and args and args[0] == p["m"]["name"]:
+                        continue
+                    for h in p["m"].get("hook", []):
+                        if h["event"] == ev:
+                            self.action(pid, h["action"], {"args": args, "event": ev})
+            for key, w in list(self.widgets.items()):
+                if ev in w["spec"].get("events", []):
+                    self.update(key, ev, args)
+        elif op == "reload":
+            self.reload()
+
+    def tick(self):
+        """Due refreshes and searches; a reload when the plugins or their settings change."""
+        n = 0
+        while self.alive:
+            time.sleep(0.05)
+            n += 1
+            now = time.time()
+            with self.lock:
+                due = [k for k, w in self.widgets.items() if w["spec"].get("every") and w["due"] <= now]
+                ready = [(k, s) for k, s in self.searches.items() if not s["started"] and s["due"] <= now]
+                for k, s in ready:
+                    s["started"] = True
+            for k in due:
+                self.update(k)
+            for k, s in ready:
+                self.search(k, s["seq"], s["query"], s["text"])
+            if n % 20 == 0 and self.files_mtime() != self.mtimes:
+                self.reload()
+
+    def run(self):
+        self.reload()
+        threading.Thread(target=self.tick, daemon=True).start()
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(req, dict):
+                try:
+                    self.handle(req)
+                except Exception as e:     # noqa: BLE001
+                    log("serve", f"{req.get('op')}: {e}")
+            if not self.alive:
+                break
+        # The shell went (or a test's echo ended): finish what's asked, searches waiting
+        # out their debounce included, then stop.
+        self.alive = False
+        with self.lock:
+            waiting = [(k, x) for k, x in self.searches.items() if not x["started"]]
+        for k, x in waiting:
+            self.search(k, x["seq"], x["query"], x["text"])
+        with self.lock:
+            plugins = list(self.plugins.values())
+            for p in plugins:
+                p["jobs"].put(None)
+        end = time.time() + UPDATE_TIMEOUT + 2
+        for p in plugins:
+            p["thread"].join(max(0.1, end - time.time()))
+        return 0
+
+
+# ---- installing ------------------------------------------------------------------------
+def describe_permissions(perms):
+    out = []
+    for p in perms:
+        if p in PERMISSIONS:
+            out.append(PERMISSIONS[p])
+        else:
+            kind, val = p.split(":", 1)
+            out.append(PARAM_PERMISSIONS[kind].format(val))
+    return out
+
+
+def show_plugin(m, kind=None, source=None):
+    print(f"\n  {c('1', m['name'])} {c('2', m['version'])}  {c('2', '(' + m['id'] + ')')}")
+    if m.get("description"):
+        print(f"  {m['description']}")
+    if source:
+        print(f"  {c('2', 'from ' + source)}")
+    perms = m.get("permissions", [])
+    print(f"\n  {c('1', 'It may:')}" if perms else f"\n  {c('1', 'It needs no permissions.')}")
+    for d in describe_permissions(perms):
+        warn = "ANY program" in d
+        print(f"    {c('38;2;252;211;77', '!') if warn else '·'} {d}")
+    adds = [f"Beacon: {s['title']}" for s in m.get("beacon", [])]
+    adds += [f"shortcut {b['keys']}" for b in m.get("bind", [])]
+    adds += [f"runs {EVENTS[h['event']]}" for h in m.get("hook", [])]
+    places = {"bar": "the bar", "desktop": "the desktop", "lock": "the lock screen", "control-center": "the control centre"}
+    for w in m.get("widget", []):
+        where = w["where"] if isinstance(w["where"], list) else [w["where"]]
+        adds.append(f"a widget, {w['title']}, for " + " and ".join(places[p] for p in where))
+    adds += [f"Beacon results: {p.get('name', m['name'])}" + (f" (type {p['prefix']} …)" if p.get("prefix") else "")
+             for p in m.get("beacon_provider", [])]
+    if m.get("settings_page"):
+        adds.append("its own page in Settings")
+    if adds:
+        print(f"\n  {c('1', 'It adds:')}")
+        for a in adds:
+            print(f"    · {a}")
+    print()
+
+
+def confirm(question, assume_yes):
+    if assume_yes:
+        return True
+    if not sys.stdin.isatty():
+        die("needs confirming in a terminal (or --yes)")
+    return input(f"  {question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def fetch(source, dest):
+    """A plugin's files into dest: a local folder (copied) or a git URL (cloned)."""
+    if Path(source).is_dir():
+        shutil.copytree(source, dest, ignore=shutil.ignore_patterns(".git"))
+        return None
+    url = source
+    if re.match(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", url):
+        url = f"https://github.com/{url}"
+    if not re.match(r"^(https://|git@)", url):
+        die(f"{source}: a folder, a https:// git URL, or owner/repo on GitHub")
+    ref = None
+    if "#" in url:
+        url, ref = url.split("#", 1)
+    cmd = ["git", "clone", "--quiet", "--depth", "1"] + (["--branch", ref] if ref else []) + [url, str(dest)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        die(f"couldn't fetch {url}: {r.stderr.strip()}")
+    return url + (f"#{ref}" if ref else "")
+
+
+def install(source, assume_yes):
+    with tempfile.TemporaryDirectory() as t:
+        stage = Path(t) / "plugin"
+        origin = fetch(source, stage)
+        try:
+            m = load_manifest(stage)
+        except Invalid as e:
+            die(f"not a valid Archelon plugin: {e}")
+        if "archelon" in m and not satisfies(archelon_version(), m["archelon"]):
+            die(f'{m["id"]} needs Archelon {m["archelon"]} (this is {archelon_version()})')
+        found = discover()
+        if m["id"] in found and found[m["id"]][0] == "built-in":
+            die(f'{m["id"]} is a built-in plugin\'s id; pick another')
+        show_plugin(m, source=origin or str(Path(source).resolve()))
+        if not confirm(f"Install {m['name']}?", assume_yes):
+            print("  Not installed.")
+            return 1
+        target = INSTALLED_DIR / m["id"]
+        if target.exists():
+            shutil.rmtree(target)
+        INSTALLED_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(stage), target)
+        if origin and (Path(source).is_dir() is False):
+            pass
+    state = load_state()
+    state["granted"][m["id"]] = sorted(m.get("permissions", []))
+    if origin:
+        state["sources"][m["id"]] = origin
+    if m["id"] in state["disabled"]:
+        state["disabled"].remove(m["id"])
+    save_state(state)
+    rebuild(quiet=True)
+    print(f"  {c('38;2;134;239;172', '✓')} Installed {m['name']} {m['version']}")
+    return 0
+
+
+def update(only, assume_yes):
+    state = load_state()
+    rc = 0
+    for pid, src in sorted(state["sources"].items()):
+        if only and pid != only:
+            continue
+        d = INSTALLED_DIR / pid
+        if not d.is_dir():
+            continue
+        old = load_manifest(d)
+        with tempfile.TemporaryDirectory() as t:
+            stage = Path(t) / "plugin"
+            fetch(src, stage)
+            try:
+                m = load_manifest(stage)
+            except Invalid as e:
+                print(f"  {pid}: the new version isn't valid ({e}); kept {old['version']}")
+                rc = 1
+                continue
+            if m["id"] != pid:
+                print(f"  {pid}: the new version calls itself {m['id']}; kept {old['version']}")
+                rc = 1
+                continue
+            if m["version"] == old["version"]:
+                print(f"  {pid}: up to date ({old['version']})")
+                continue
+            new_perms = set(m.get("permissions", [])) - set(state["granted"].get(pid, []))
+            if new_perms:
+                print(f"\n  {m['name']} {m['version']} wants to do more than {old['version']}:")
+                for d_ in describe_permissions(sorted(new_perms)):
+                    print(f"    · {d_}")
+                if not confirm("Allow it, and update?", assume_yes):
+                    print(f"  Kept {old['version']}.")
+                    continue
+            shutil.rmtree(d)
+            shutil.move(str(stage), d)
+            state["granted"][pid] = sorted(m.get("permissions", []))
+            print(f"  {c('38;2;134;239;172', '✓')} {m['name']} {old['version']} → {m['version']}")
+    save_state(state)
+    rebuild(quiet=True)
+    return rc
+
+
+# ---- making plugins ----------------------------------------------------------------------
+NEW_TOML = """id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "What it does, in one line."
+archelon = ">=0.8"
+permissions = ["notify"]
+
+[[beacon]]
+title = "{name}: say hello"
+keywords = ["{id}", "hello"]
+icon = "waving_hand"
+action = "hello"
+
+# [[bind]]
+# keys = "SUPER + ALT + H"
+# action = "hello"
+
+# [[hook]]
+# event = "theme-set"
+# action = "hello"
+
+# [[widget]]                    # on the bar, the desktop, the lock screen, a control-centre tile
+# id = "hello"
+# where = ["bar"]
+# title = "{name}"
+# update = "hello_widget"       # function hello_widget(ctx) return {{ text = "hi", icon = "waving_hand" }} end
+# every = 60
+# click = "hello"
+
+# [[beacon_provider]]        # results as you type "{id} ..."
+# id = "hello"
+# prefix = "{id}"
+# search = "find"               # function find(ctx) return {{ {{ title = "Hi " .. ctx.query, copy = ctx.query }} }} end
+
+[settings.greeting]
+type = "string"
+default = "Hello from {name}"
+label = "What it says"
+"""
+
+NEW_LUA = """-- {name}. Actions are global functions named in plugin.toml; each gets a ctx
+-- (ctx.args, ctx.plugin). Everything outside the sandbox goes through `archelon`
+-- (see /usr/share/archelon/plugin-types/archelon.lua, or archelon-plugin's README).
+
+function hello(ctx)
+  archelon.notify("{name}", archelon.setting("greeting"))
+end
+"""
+
+
+def new_plugin(pid):
+    if not ID_RE.match(pid):
+        die(f'"{pid}": lower-case letters, digits and -, starting with a letter')
+    d = DEV_DIR / pid
+    if d.exists():
+        die(f"{d} exists already")
+    d.mkdir(parents=True)
+    name = pid.replace("-", " ").title()
+    (d / "plugin.toml").write_text(NEW_TOML.format(id=pid, name=name))
+    (d / "main.lua").write_text(NEW_LUA.format(name=name))
+    (d / ".luarc.json").write_text(json.dumps({"workspace.library": ["/usr/share/archelon/plugin-types"],
+                                               "runtime.version": "Lua 5.4",
+                                               "diagnostics.globals": ["archelon"]}, indent=2) + "\n")
+    (d / "README.md").write_text(f"# {name}\n\nAn Archelon plugin. Install: `archelon-plugin install <this repo's URL>`\n")
+    rebuild(quiet=True)
+    print(f"  {c('38;2;134;239;172', '✓')} {d}  (in Beacon now: \"{name}: say hello\")")
+    print(f"  Edit plugin.toml and main.lua; archelon-plugin check {d} after each change.")
+    return 0
+
+
+def publish(pid, assume_yes):
+    d = DEV_DIR / pid
+    if not d.is_dir():
+        die(f"publish takes one of your own plugins ({DEV_DIR}/<id>)")
+    try:
+        m = load_manifest(d)
+    except Invalid as e:
+        die(f"fix it first: {e}")
+    if not shutil.which("gh"):
+        die("publishing needs the GitHub CLI (gh), signed in")
+    repo = f"archelon-plugin-{pid}"
+    show_plugin(m)
+    print(f"  It goes to a new public GitHub repository, {repo}, under your account,")
+    print("  tagged archelon-plugin so others can find it.\n")
+    if not confirm(f"Publish {m['name']} {m['version']}?", assume_yes):
+        print("  Not published.")
+        return 1
+    git = lambda *a: subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True)
+    if not (d / ".git").is_dir():
+        git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", f"{m['name']} {m['version']}")
+    r = subprocess.run(["gh", "repo", "create", repo, "--public", "--source", str(d), "--push",
+                        "--description", m.get("description", m["name"])], capture_output=True, text=True)
+    if r.returncode and "already exists" not in r.stderr:
+        die(f"gh repo create: {r.stderr.strip()}")
+    if r.returncode:
+        git("push", "-q", "origin", "HEAD")
+    subprocess.run(["gh", "repo", "edit", repo, "--add-topic", "archelon-plugin"], capture_output=True)
+    git("tag", f"v{m['version']}")
+    git("push", "-q", "origin", f"v{m['version']}")
+    url = subprocess.run(["gh", "repo", "view", repo, "--json", "url", "-q", ".url"],
+                         capture_output=True, text=True).stdout.strip()
+    print(f"  {c('38;2;134;239;172', '✓')} Published: {url}")
+    print(f"  Others install it with: archelon-plugin install {url}")
+    return 0
+
+
+def catalog():
+    try:
+        cat = tomllib.loads(CATALOG.read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    return [p for p in cat.get("plugin", []) if isinstance(p, dict) and "id" in p and "source" in p]
+
+
+# ---- commands --------------------------------------------------------------------------------
+def cmd_list(as_json):
+    state = load_state()
+    on = enabled_plugins(state)
+    rows = []
+    for pid, (kind, m) in sorted(discover().items()):
+        if isinstance(m, str):
+            rows.append({"id": pid, "kind": kind, "status": "broken", "error": m})
+        else:
+            why = why_off(state, kind, m)
+            status = "enabled" if not why else ("disabled" if why == "disabled" else "held back")
+            rows.append({"id": pid, "kind": kind, "status": status, "name": m["name"], "version": m["version"],
+                         "description": m.get("description", "") if not why or why == "disabled" else why})
+    if as_json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print("  No plugins. Find some: archelon-plugin catalog")
+    for r in rows:
+        mark = {"enabled": c("38;2;134;239;172", "✓"), "disabled": c("2", "·"),
+                "held back": c("38;2;252;211;77", "!"), "broken": c("38;2;225;29;72", "✗")}[r["status"]]
+        if r["status"] == "broken":
+            print(f"  {mark} {r['id']:20s} {c('2', r['kind'])}  {r['error']}")
+        else:
+            print(f"  {mark} {r['name']:20s} {c('2', r['version'] + '  ' + r['kind'])}  {r['description']}")
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    yes = "--yes" in argv
+    argv = [a for a in argv if a != "--yes"]
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "list":
+        return cmd_list("--json" in rest)
+    if cmd == "check":
+        if not rest:
+            die("check <plugin folder>")
+        try:
+            m = load_manifest(rest[0])
+        except Invalid as e:
+            print(f"  {c('38;2;225;29;72', '✗')} {e}")
+            return 1
+        print(f"  {c('38;2;134;239;172', '✓')} {m['name']} {m['version']}: valid")
+        return 0
+    if cmd == "info":
+        found = discover().get(rest[0] if rest else "")
+        if not found:
+            die("info <id> (archelon-plugin list)")
+        kind, m = found
+        if isinstance(m, str):
+            die(m)
+        show_plugin(m, kind, load_state()["sources"].get(m["id"]))
+        return 0
+    if cmd == "install":
+        return install(rest[0], yes) if rest else die("install <git url | owner/repo | folder>")
+    if cmd == "update":
+        return update(rest[0] if rest else None, yes)
+    if cmd in ("enable", "disable"):
+        pid = rest[0] if rest else die(f"{cmd} <id>")
+        if pid not in discover():
+            die(f"no plugin {pid}")
+        state = load_state()
+        if cmd == "disable" and pid not in state["disabled"]:
+            state["disabled"].append(pid)
+        if cmd == "enable" and pid in state["disabled"]:
+            state["disabled"].remove(pid)
+        save_state(state)
+        rebuild(quiet=True)
+        print(f"  {pid}: {cmd}d")
+        return 0
+    if cmd == "remove":
+        pid = rest[0] if rest else die("remove <id>")
+        found = discover().get(pid)
+        if not found:
+            die(f"no plugin {pid}")
+        if found[0] == "built-in":
+            die(f"{pid} is built in: archelon-plugin disable {pid} turns it off")
+        base = INSTALLED_DIR if found[0] == "installed" else DEV_DIR
+        if found[0] == "yours" and not confirm(f"Delete your plugin {base / pid}?", yes):
+            return 1
+        shutil.rmtree(base / pid)
+        state = load_state()
+        for k in ("granted", "sources", "settings"):
+            state[k].pop(pid, None)
+        if pid in state["disabled"]:
+            state["disabled"].remove(pid)
+        save_state(state)
+        rebuild(quiet=True)
+        print(f"  {pid}: removed (its data stays in {DATA_DIR / pid})")
+        return 0
+    if cmd == "new":
+        return new_plugin(rest[0]) if rest else die("new <id>")
+    if cmd == "run":
+        if len(rest) >= 3 and rest[1] == "--inline":
+            return run_action(rest[0], None, inline=rest[2])
+        if len(rest) < 2:
+            die("run <id> <action> [<arg>...]")
+        return run_action(rest[0], rest[1], args=rest[2:])
+    if cmd == "_pick":        # archelon.pick_file: ask, then run the action with what was chosen
+        pid, action, options = rest[0], rest[1], json.loads(rest[2])
+        paths = pick_file(options)
+        return run_action(pid, action, args=paths) if paths else 0
+    if cmd == "emit":
+        return emit(rest[0], rest[1:]) if rest else die("emit <event> [<arg>...]")
+    if cmd == "set":
+        return set_setting(*rest[:3]) if len(rest) >= 3 else die("set <id> <setting> <value>")
+    if cmd == "serve":
+        return Server().run()
+    if cmd == "rebuild":
+        rebuild()
+        return 0
+    if cmd == "catalog":
+        installed = discover()
+        for p in catalog():
+            mark = c("38;2;134;239;172", "✓") if p["id"] in installed else " "
+            print(f"  {mark} {p.get('name', p['id']):20s} {p.get('description', '')}  {c('2', p['source'])}")
+        return 0
+    if cmd == "publish":
+        return publish(rest[0], yes) if rest else die("publish <id>")
+    if cmd == "log":
+        try:
+            lines = LOG_FILE.read_text().splitlines()
+        except OSError:
+            lines = []
+        if rest:
+            lines = [l for l in lines if l.split(" ", 3)[2:3] == [rest[0] + ":"]]
+        print("\n".join(lines[-40:]))
+        return 0
+    die(f"unknown command {cmd} (archelon-plugin --help)", 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]) or 0)

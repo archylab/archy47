@@ -1,0 +1,46 @@
+name: Something's broken
+description: A bug in Archelon, its installer, archelon-update or the USB image
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. Press Super+A
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Archelon version
+      description: "The first line of `archelon-update --dry-run --no-upgrade`, or `grep VERSION= /etc/os-release`"
+      placeholder: v0.1.0 (ce4069f)
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: Installed from
+      options:
+        - The USB image
+        - The one-command install on Arch (get.sh / install.sh)
+        - Not installed yet (installer problem)
+  - type: input
+    id: hardware
+    attributes:
+      label: Computer and graphics
+      description: "`cat /sys/class/dmi/id/product_name` and the GPU (`lspci | grep -i vga`)"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        The installer and archelon-update log to ~/.cache/archelon/; ~/.config/hypr/check.sh
+        shows Hyprland config errors. Remove anything private before pasting.
+      render: text

@@ -1,0 +1,11 @@
+#!/bin/sh
+# "Open with…" (dms-open.desktop, the "ask each time" default app): Archelon Shell asks
+# which app opens a link or a file.
+#   archelon-open-with <url|file>
+t=${1:?usage: archelon-open-with <url|file>}
+case $t in
+  file://*) t=$(printf '%s' "${t#file://}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g' | xargs -0 printf '%b') ;;
+  *://*|mailto:*) exec archelon-shell ipc call openWith url "$t" ;;
+esac
+mime=$(xdg-mime query filetype "$t" 2>/dev/null || file -b --mime-type "$t" 2>/dev/null)
+exec archelon-shell ipc call openWith file "$t" "$mime"

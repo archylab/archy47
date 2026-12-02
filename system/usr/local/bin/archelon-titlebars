@@ -1,0 +1,657 @@
+#!/usr/bin/env bash
+# archelon-titlebars: the titlebars of the Classic desktop (Super + Shift + K).
+#
+# Hyprland draws no titlebars itself; hyprbars, from Hyprland's own plugin repo, does.
+# A plugin only loads into the Hyprland it was built against, and Arch doesn't package
+# it, so this builds it per user, against the Hyprland headers that are installed, at
+# the commit the plugin repo pins for that Hyprland. No root, nothing system-wide:
+#   ~/.local/share/archelon/titlebars/<hyprland commit>/hyprbars.so
+# After a Hyprland update the next Classic session builds again on its own.
+#
+# Archelon adds one thing to hyprbars: a window gets a bar only if it asked Hyprland to
+# draw its decorations (xdg-decoration or KDE server-decoration, "server side"), or is
+# an X11 app. Apps that draw their own titlebar (Chrome, GTK, COSMIC, Electron, Tauri)
+# ask for client side or nothing, and keep theirs alone: no list of apps to keep up.
+# And window snapping: drag a window to an edge for a half, a corner for a quarter, the
+# top to maximise (archelon_snap.cpp below). A dragged window also never goes up under
+# the bar, where its titlebar couldn't be grabbed again. And Snap Assist: after a snap,
+# the shell offers your other windows for the space left (archelon-shell's snapassist).
+#
+#   archelon-titlebars           status: built, building or failed, and where
+#   archelon-titlebars path      the plugin for the installed Hyprland (exit 1: none yet)
+#   archelon-titlebars ensure    build in the background if needed, then show the bars
+#   archelon-titlebars build     build now, in the foreground (prints the compiler)
+set -uo pipefail
+
+HEADER=/usr/include/hyprland/src/version.h
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}/archelon/titlebars
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/archelon
+REPO=hyprwm/hyprland-plugins
+RETRY_AFTER=$((6 * 3600))   # a failed build is tried again after this long
+
+commit() { sed -n 's/^#define GIT_COMMIT_HASH *"\([0-9a-f]*\)".*/\1/p' "$HEADER" 2>/dev/null; }
+tag()    { sed -n 's/^#define GIT_TAG *"\([^"]*\)".*/\1/p' "$HEADER" 2>/dev/null; }
+
+c=$(commit)
+# Bumped when Archelon's addition to hyprbars changes, so installs build it again.
+BUILD=7
+so=$DATA/$c/hyprbars-$BUILD.so
+log=$STATE/titlebars.log
+failed=$DATA/$c/failed
+
+say() { printf '%s\n' "$*"; }
+
+# The hyprland-plugins commit for this Hyprland: the pin in its hyprpm.toml, else the
+# tag of the same name, else main.
+plugins_ref() {
+  local toml ref
+  toml=$(curl -fsSL --max-time 30 "https://raw.githubusercontent.com/$REPO/main/hyprpm.toml") || toml=
+  ref=$(printf '%s\n' "$toml" | grep -F "\"$c\"" | sed -n 's/.*\["[0-9a-f]*", *"\([0-9a-f]*\)"\].*/\1/p' | tail -n1)
+  if [[ -n $ref ]]; then say "$ref"; return; fi
+  local t; t=$(tag)
+  if [[ -n $t ]] && git ls-remote --exit-code --tags "https://github.com/$REPO" "refs/tags/$t" >/dev/null 2>&1; then
+    say "$t"; return
+  fi
+  say main
+}
+
+# Hook the detection into hyprbars: when a bar is made, and when a window's rules change
+# (a hyprbars:no_bar rule still wins either way).
+own_titlebars() {
+  local dir=$1
+  cat >"$dir/archelon_csd.cpp" <<'CPP'
+// Archelon: does this window draw its own titlebar? (archelon-titlebars)
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
+#include <hyprland/src/protocols/XDGShell.hpp>
+#include <hyprland/src/protocols/XDGDecoration.hpp>
+#include <hyprland/src/protocols/ServerDecorationKDE.hpp>
+
+// The protocols keep their tables private; this is the standard, legal way to read a
+// private member (explicit instantiation may name it).
+template <typename Tag, typename Tag::type M>
+struct ArchelonRob {
+    friend typename Tag::type archelonGet(Tag) { return M; }
+};
+struct ArchelonXdgDecos {
+    using type = std::unordered_map<wl_resource*, UP<CXDGDecoration>> CXDGDecorationProtocol::*;
+    friend type archelonGet(ArchelonXdgDecos);
+};
+template struct ArchelonRob<ArchelonXdgDecos, &CXDGDecorationProtocol::m_decorations>;
+struct ArchelonKdeDecos {
+    using type = std::vector<UP<CServerDecorationKDE>> CServerDecorationKDEProtocol::*;
+    friend type archelonGet(ArchelonKdeDecos);
+};
+template struct ArchelonRob<ArchelonKdeDecos, &CServerDecorationKDEProtocol::m_decos>;
+
+bool archelonDrawsOwnTitlebar(PHLWINDOW w) {
+    if (!w)
+        return false;
+    const auto& backend = w->backend();
+    if (backend.isX11())
+        return false; // X11 apps: the compositor's bar
+    const auto surface = backend.surface();
+    if (!surface)
+        return false;
+    if (PROTO::xdgDecoration) {
+        for (const auto& [toplevel, deco] : (*PROTO::xdgDecoration).*archelonGet(ArchelonXdgDecos{})) {
+            if (!deco)
+                continue;
+            const auto tl = CXDGToplevelResource::fromResource(toplevel);
+            const auto owner = tl ? tl->m_owner.lock() : nullptr;
+            if (owner && owner->m_surface.lock() == surface)
+                return deco->mostRecentlyRequested == 1; // 1: client side, 2: server side, 0: our choice
+        }
+    }
+    if (PROTO::serverDecorationKDE) {
+        for (const auto& deco : (*PROTO::serverDecorationKDE).*archelonGet(ArchelonKdeDecos{})) {
+            if (deco && deco->m_surf == surface)
+                return deco->m_mostRecentlyRequested == 1; // 0: none, 1: client, 2: server
+        }
+    }
+    return true; // asked for nothing: it decorates itself (GTK4, Electron, Tauri) or wants none
+}
+CPP
+  cat >"$dir/archelon_snap.cpp" <<'CPP'
+// Archelon: window snapping for the Classic desktop (archelon-titlebars).
+//
+// Drag a window (by its titlebar, or Super + drag) against a screen edge and let go:
+//   left or right edge   that half of the screen
+//   a corner             that quarter
+//   the top edge         maximised
+// A soft outline shows where it will land before you let go. Dragging a snapped
+// window away gives it back the size it had. Only floating windows snap, and only
+// while the bars are on (the Classic desktop); tiling has its own layout.
+// hl.plugin.hyprbars.snap(zone) does the same for the focused window, from the keys:
+// "left", "right", "top_left", "top_right", "bottom_left", "bottom_right",
+// "maximize", "restore"; a second argument (an address, 0x...) names another window.
+//
+// Snap Assist: after a snap, the part of the screen still empty (the
+// other half, or the next free quarter) goes to the shell, which offers the other
+// windows there (archelon-shell ipc call snapassist offer ...); picking one snaps it in,
+// and the next empty part is offered in turn.
+// A dragged window stops at the bar: its top never goes above the free area, so its
+// titlebar can always be grabbed (the cursor can still go up, to maximise).
+#include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/desktop/state/FocusState.hpp>
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/config/supplementary/executor/Executor.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/layout/LayoutManager.hpp>
+#include <hyprland/src/layout/target/Target.hpp>
+#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/pass/RectPassElement.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
+#include <hyprland/src/state/MonitorQuery.hpp>
+#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/config/values/types/ColorValue.hpp>
+#include <hyprland/src/config/values/types/BoolValue.hpp>
+// Lua is C: without extern "C" its functions are looked for under C++ names that
+// nothing exports, and the first hl.plugin.hyprbars.snap() ends Hyprland.
+extern "C" {
+#include <lua.h>
+#include <lauxlib.h>
+}
+#include <unordered_map>
+#include <format>
+#include <cctype>
+
+using Layout::Supplementary::CDragStateController;
+
+// The drag keeps the cursor's grip on the window private; moving it is how a snapped
+// window comes back to its size under the cursor (same explicit-instantiation access
+// as archelon_csd.cpp).
+template <typename Tag, typename Tag::type M>
+struct ArchelonSnapRob {
+    friend typename Tag::type archelonSnapGet(Tag) { return M; }
+};
+struct ArchelonHotspot {
+    using type = Vector2D CDragStateController::*;
+    friend type archelonSnapGet(ArchelonHotspot);
+};
+template struct ArchelonSnapRob<ArchelonHotspot, &CDragStateController::m_dragHotspot>;
+
+namespace {
+    enum eZone : uint8_t { ZONE_NONE, ZONE_LEFT, ZONE_RIGHT, ZONE_TOP_LEFT, ZONE_TOP_RIGHT, ZONE_BOTTOM_LEFT, ZONE_BOTTOM_RIGHT, ZONE_MAXIMIZE };
+
+    constexpr double GAP    = 8;  // Archelon's gap, around and between snapped windows
+    constexpr double EDGE   = 6;  // how close to an edge the cursor has to be
+    constexpr double CORNER = 72; // along an edge, this near a corner means a quarter
+
+    struct SSnapped {
+        WP<Desktop::View::CWindow> window;
+        Vector2D                   size; // before it snapped
+        CBox                       box;  // where it snapped to
+        eZone                      zone = ZONE_NONE;
+    };
+
+    struct {
+        HANDLE                                      handle = nullptr;
+        SP<Config::Values::CColorValue>             color;
+        SP<Config::Values::CBoolValue>              barsOn;
+        CHyprSignalListener                         motion, ended, render;
+        WP<Layout::ITarget>                         target; // the window being dragged
+        bool                                        moving = false;
+        eZone                                       zone   = ZONE_NONE;
+        PHLMONITORREF                              monitor;
+        CBox                                        preview; // global, logical
+        std::unordered_map<uintptr_t, SSnapped>     snapped;
+    } g;
+
+    bool classic() {
+        return g.barsOn && g.barsOn->value();
+    }
+
+    bool onSomeMonitor(const Vector2D& p, const PHLMONITOR& except) {
+        for (const auto& m : State::monitorState()->monitors()) {
+            if (m != except && m->logicalBox().containsPoint(p))
+                return true;
+        }
+        return false;
+    }
+
+    // Which zone the cursor is in on its monitor. An edge another monitor carries on
+    // from is no edge: the cursor goes across.
+    eZone zoneAt(const Vector2D& c, const PHLMONITOR& m) {
+        const auto B      = m->logicalBox();
+        const bool LEFT   = c.x <= B.x + EDGE && !onSomeMonitor({B.x - 2, c.y}, m);
+        const bool RIGHT  = c.x >= B.x + B.w - 1 - EDGE && !onSomeMonitor({B.x + B.w + 1, c.y}, m);
+        const bool TOP    = c.y <= B.y + EDGE && !onSomeMonitor({c.x, B.y - 2}, m);
+        const bool NEARTOP    = c.y <= B.y + CORNER;
+        const bool NEARBOTTOM = c.y >= B.y + B.h - CORNER;
+        const bool NEARLEFT   = c.x <= B.x + CORNER;
+        const bool NEARRIGHT  = c.x >= B.x + B.w - CORNER;
+
+        if (LEFT)
+            return NEARTOP ? ZONE_TOP_LEFT : NEARBOTTOM ? ZONE_BOTTOM_LEFT : ZONE_LEFT;
+        if (RIGHT)
+            return NEARTOP ? ZONE_TOP_RIGHT : NEARBOTTOM ? ZONE_BOTTOM_RIGHT : ZONE_RIGHT;
+        if (TOP)
+            return NEARLEFT ? ZONE_TOP_LEFT : NEARRIGHT ? ZONE_TOP_RIGHT : ZONE_MAXIMIZE;
+        return ZONE_NONE;
+    }
+
+    // The zone's box, globally, in the monitor's free area (minus the bar and Dock).
+    CBox zoneBox(eZone z, const PHLMONITOR& m) {
+        const auto A  = m->logicalBoxMinusReserved();
+        const CBox IN = {A.x + GAP, A.y + GAP, A.w - 2 * GAP, A.h - 2 * GAP};
+        const double HW = (IN.w - GAP) / 2, HH = (IN.h - GAP) / 2;
+        const double RX = IN.x + HW + GAP, BY = IN.y + HH + GAP;
+        switch (z) {
+            case ZONE_LEFT: return {IN.x, IN.y, HW, IN.h};
+            case ZONE_RIGHT: return {RX, IN.y, HW, IN.h};
+            case ZONE_TOP_LEFT: return {IN.x, IN.y, HW, HH};
+            case ZONE_TOP_RIGHT: return {RX, IN.y, HW, HH};
+            case ZONE_BOTTOM_LEFT: return {IN.x, BY, HW, HH};
+            case ZONE_BOTTOM_RIGHT: return {RX, BY, HW, HH};
+            case ZONE_MAXIMIZE: return IN;
+            default: return {};
+        }
+    }
+
+    void damagePreview() {
+        if (!g.preview.empty())
+            g_pHyprRenderer->damageBox(g.preview.copy().expand(4));
+    }
+
+    void setPreview(eZone z, const PHLMONITOR& m) {
+        if (z == g.zone && m == g.monitor.lock())
+            return;
+        damagePreview();
+        g.zone    = z;
+        g.monitor = m;
+        g.preview = (z == ZONE_NONE || !m) ? CBox{} : zoneBox(z, m);
+        damagePreview();
+    }
+
+    SSnapped* stillSnapped(const PHLWINDOW& w);
+
+    // The four quarters a monitor's free area is cut into: which a zone covers.
+    // Bits: 1 top left, 2 top right, 4 bottom left, 8 bottom right.
+    int cellsOf(eZone z) {
+        switch (z) {
+            case ZONE_LEFT: return 1 | 4;
+            case ZONE_RIGHT: return 2 | 8;
+            case ZONE_TOP_LEFT: return 1;
+            case ZONE_TOP_RIGHT: return 2;
+            case ZONE_BOTTOM_LEFT: return 4;
+            case ZONE_BOTTOM_RIGHT: return 8;
+            default: return 0;
+        }
+    }
+
+    const char* zoneName(eZone z) {
+        switch (z) {
+            case ZONE_LEFT: return "left";
+            case ZONE_RIGHT: return "right";
+            case ZONE_TOP_LEFT: return "top_left";
+            case ZONE_TOP_RIGHT: return "top_right";
+            case ZONE_BOTTOM_LEFT: return "bottom_left";
+            case ZONE_BOTTOM_RIGHT: return "bottom_right";
+            default: return "";
+        }
+    }
+
+    // After a snap: the part of this monitor's workspace still empty, and the windows
+    // already snapped there (the shell leaves those out). The other quarter of the same
+    // side first, then the other side whole if it's free, else a free quarter.
+    // The window just snapped (w, to zone) is still on its way there, so it counts as
+    // snapped without checking where it is now.
+    void offerTheRest(const PHLWINDOW& w, eZone zone, const PHLMONITOR& m) {
+        if (!classic() || !w || !m || !m->m_activeWorkspace || w->m_workspace != m->m_activeWorkspace)
+            return;
+        const int   MINE = cellsOf(zone);
+        int         used = MINE;
+        std::string snappedHere = std::format("0x{:x}", (uintptr_t)w.get());
+        for (const auto& o : Desktop::windowState()->windows()) {
+            if (!o || o == w || !validMapped(o) || o->m_workspace != m->m_activeWorkspace)
+                continue;
+            if (const auto S = stillSnapped(o); S) {
+                used |= cellsOf(S->zone);
+                snappedHere += std::format(",0x{:x}", (uintptr_t)o.get());
+            }
+        }
+        const int FREE = 15 & ~used;
+        if (!FREE || !MINE)
+            return;
+        eZone next = ZONE_NONE;
+        // A quarter: the one above or below it.
+        if (MINE == 1 && (FREE & 4)) next = ZONE_BOTTOM_LEFT;
+        else if (MINE == 4 && (FREE & 1)) next = ZONE_TOP_LEFT;
+        else if (MINE == 2 && (FREE & 8)) next = ZONE_BOTTOM_RIGHT;
+        else if (MINE == 8 && (FREE & 2)) next = ZONE_TOP_RIGHT;
+        // Then a whole side.
+        else if ((FREE & (2 | 8)) == (2 | 8)) next = ZONE_RIGHT;
+        else if ((FREE & (1 | 4)) == (1 | 4)) next = ZONE_LEFT;
+        else if (FREE & 1) next = ZONE_TOP_LEFT;
+        else if (FREE & 2) next = ZONE_TOP_RIGHT;
+        else if (FREE & 4) next = ZONE_BOTTOM_LEFT;
+        else if (FREE & 8) next = ZONE_BOTTOM_RIGHT;
+        if (next == ZONE_NONE)
+            return;
+        const auto B = zoneBox(next, m);
+        // Names and numbers only (a monitor name is letters, digits and -), nothing to quote.
+        std::string mon;
+        for (char c : m->m_name)
+            if (std::isalnum((unsigned char)c) || c == '-' || c == '_')
+                mon += c;
+        Config::Supplementary::executor()->spawnRaw(std::format("archelon-shell ipc call snapassist offer {} {} {} {} {} {} '{}' >/dev/null 2>&1",
+                                                                zoneName(next), mon, (int)std::round(B.x), (int)std::round(B.y), (int)std::round(B.w),
+                                                                (int)std::round(B.h), snappedHere));
+    }
+
+    // Put a window in a zone: the box is for the window with its titlebar.
+    void snapTo(const PHLWINDOW& w, eZone z, const PHLMONITOR& m) {
+        if (!w || !m || z == ZONE_NONE)
+            return;
+        const auto TARGET = w->layoutTarget();
+        if (!TARGET || !TARGET->floating())
+            return;
+
+        if (z == ZONE_MAXIMIZE) {
+            Fullscreen::controller()->setFullscreenMode(w, Fullscreen::FSMODE_MAXIMIZED, Fullscreen::FSMODE_MAXIMIZED);
+            return;
+        }
+        if (Fullscreen::controller()->isFullscreen(w))
+            Fullscreen::controller()->setFullscreenMode(w, Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
+
+        const auto ZONE = zoneBox(z, m);
+        const auto EXT  = w->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS);
+        CBox       box  = {ZONE.x + EXT.topLeft.x, ZONE.y + EXT.topLeft.y, ZONE.w - EXT.topLeft.x - EXT.bottomRight.x, ZONE.h - EXT.topLeft.y - EXT.bottomRight.y};
+        box.round();
+
+        const auto KEY = (uintptr_t)w.get();
+        const auto IT  = g.snapped.find(KEY);
+        // The size to go back to is the one it had before its first snap.
+        const auto BEFORE = IT != g.snapped.end() && IT->second.window.lock() == w ? IT->second.size : TARGET->position().size();
+        g.snapped[KEY]    = {w, BEFORE, box, z};
+
+        g_layoutManager->setTargetGeom(box, TARGET);
+        offerTheRest(w, z, m);
+    }
+
+    // Is it still where it snapped to? (A window resized or moved since is on its own.)
+    SSnapped* stillSnapped(const PHLWINDOW& w) {
+        const auto IT = g.snapped.find((uintptr_t)w.get());
+        if (IT == g.snapped.end() || IT->second.window.lock() != w)
+            return nullptr;
+        const auto NOW = w->layoutTarget() ? w->layoutTarget()->position() : CBox{};
+        const auto& S  = IT->second.box;
+        if (std::abs(NOW.x - S.x) > 2 || std::abs(NOW.y - S.y) > 2 || std::abs(NOW.w - S.w) > 2 || std::abs(NOW.h - S.h) > 2) {
+            g.snapped.erase(IT);
+            return nullptr;
+        }
+        return &IT->second;
+    }
+
+    // Hold a dragged window below the bar (what the monitor reserves at its top). A
+    // monitor with nothing reserved at the top lets windows across, to one above it.
+    void keepBelowBar(const SP<Layout::ITarget>& t, const PHLWINDOW& w, const PHLMONITOR& m) {
+        if (!t || !w || !m)
+            return;
+        const auto A = m->logicalBoxMinusReserved();
+        if (A.y <= m->logicalBox().y)
+            return;
+        const auto EXT = w->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS);
+        auto       pos = t->position();
+        if (pos.y - EXT.topLeft.y >= A.y)
+            return;
+        pos.y = std::round(A.y + EXT.topLeft.y);
+        t->setPositionGlobal(pos);
+        t->warpPositionSize();
+    }
+
+    void onMotion() {
+        const auto& DRAG   = g_layoutManager->dragController();
+        const auto  TARGET = DRAG->target();
+        if (!TARGET || DRAG->mode() != MBIND_MOVE || !DRAG->dragThresholdReached() || !TARGET->floating() || !classic()) {
+            setPreview(ZONE_NONE, nullptr);
+            g.target.reset();
+            g.moving = false;
+            return;
+        }
+
+        const auto W = TARGET->window();
+        if (!g.moving) {
+            g.moving = true;
+            g.target = TARGET;
+            // Leaving a snap: back to its own size, held where the cursor holds it.
+            if (const auto S = W ? stillSnapped(W) : nullptr; S) {
+                const auto POS      = TARGET->position();
+                auto&      hotspot  = (*DRAG).*archelonSnapGet(ArchelonHotspot{});
+                const auto MOUSE    = g_pInputManager->getMouseCoordsInternal();
+                const auto SIZE     = S->size;
+                const double FX     = POS.w > 0 ? std::clamp((MOUSE.x - POS.x) / POS.w, 0.0, 1.0) : 0.5;
+                hotspot             = {std::round(SIZE.x * FX), std::clamp(MOUSE.y - POS.y, 0.0, std::max(SIZE.y - 1, 0.0))};
+                g.snapped.erase((uintptr_t)W.get());
+                TARGET->setPositionGlobal(CBox{MOUSE - hotspot, SIZE});
+                TARGET->warpPositionSize();
+            }
+        }
+
+        const auto MOUSE = g_pInputManager->getMouseCoordsInternal();
+        const auto MON   = State::monitorState()->query().vec(MOUSE).run();
+        keepBelowBar(TARGET, W, MON);
+        setPreview(MON ? zoneAt(MOUSE, MON) : ZONE_NONE, MON);
+    }
+
+    void onEnded() {
+        const auto TARGET = g.target.lock();
+        const auto ZONE   = g.zone;
+        const auto MON    = g.monitor.lock();
+        setPreview(ZONE_NONE, nullptr);
+        g.target.reset();
+        g.moving = false;
+        if (TARGET && ZONE != ZONE_NONE && MON && TARGET->window() && validMapped(TARGET->window()))
+            snapTo(TARGET->window(), ZONE, MON);
+    }
+
+    void onRender(Event::SRenderStageEvent e) {
+        if (e.stage != RENDER_POST_WINDOWS || !e.context || g.preview.empty() || e.monitor != g.monitor.lock())
+            return;
+        const auto& M     = e.monitor;
+        CBox        box   = g.preview.copy().translate(-M->m_position).scale(M->m_scale).round();
+        auto        color = CHyprColor(g.color ? g.color->value() : 0x5594cdf7);
+
+        CRectPassElement::SRectData fill;
+        fill.box   = box;
+        fill.color = color;
+        fill.round = std::round(12 * M->m_scale);
+        Render::IHyprRenderer::addPassElement(e.context->get(), makeUnique<CRectPassElement>(fill));
+    }
+
+    eZone zoneNamed(const std::string& s) {
+        if (s == "left") return ZONE_LEFT;
+        if (s == "right") return ZONE_RIGHT;
+        if (s == "top_left") return ZONE_TOP_LEFT;
+        if (s == "top_right") return ZONE_TOP_RIGHT;
+        if (s == "bottom_left") return ZONE_BOTTOM_LEFT;
+        if (s == "bottom_right") return ZONE_BOTTOM_RIGHT;
+        if (s == "maximize") return ZONE_MAXIMIZE;
+        return ZONE_NONE;
+    }
+
+    int luaSnap(lua_State* L) {
+        const std::string NAME = luaL_checkstring(L, 1);
+        PHLWINDOW         W    = Desktop::focusState()->window();
+        if (lua_gettop(L) >= 2 && lua_isstring(L, 2)) {
+            const std::string ADDR = lua_tostring(L, 2);
+            W                      = nullptr;
+            for (const auto& o : Desktop::windowState()->windows()) {
+                if (o && std::format("0x{:x}", (uintptr_t)o.get()) == ADDR) {
+                    W = o;
+                    break;
+                }
+            }
+        }
+        if (!W || !validMapped(W) || !W->layoutTarget() || !W->layoutTarget()->floating())
+            return 0;
+        const auto MON = W->m_monitor.lock();
+        if (NAME == "restore") {
+            if (Fullscreen::controller()->isFullscreen(W))
+                Fullscreen::controller()->setFullscreenMode(W, Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
+            else if (const auto S = stillSnapped(W); S && MON) {
+                const auto SIZE = S->size;
+                const auto A    = MON->logicalBoxMinusReserved();
+                g.snapped.erase((uintptr_t)W.get());
+                g_layoutManager->setTargetGeom(CBox{A.middle() - SIZE / 2.0, SIZE}.round(), W->layoutTarget());
+            }
+            return 0;
+        }
+        const auto Z = zoneNamed(NAME);
+        if (Z == ZONE_NONE)
+            return luaL_error(L, "hl.plugin.hyprbars.snap: unknown zone '%s'", NAME.c_str());
+        snapTo(W, Z, MON);
+        return 0;
+    }
+}
+
+void archelonSnapInit(HANDLE handle, SP<Config::Values::CBoolValue> barsOn) {
+    g.handle = handle;
+    g.barsOn = barsOn;
+    g.color  = makeShared<Config::Values::CColorValue>("plugin:hyprbars:snap_color", "Archelon: the snap preview's colour", 0x5594cdf7);
+    HyprlandAPI::addConfigValueV2(handle, g.color);
+    HyprlandAPI::addLuaFunction(handle, "hyprbars", "snap", luaSnap);
+
+    g.motion = g_layoutManager->dragController()->m_events.motion.listen([] { onMotion(); });
+    g.ended  = g_layoutManager->dragController()->m_events.ended.listen([] { onEnded(); });
+    g.render = Event::bus()->m_events.render.stage.listen([](Event::SRenderStageEvent e) { onRender(e); });
+}
+
+void archelonSnapExit() {
+    damagePreview();
+    g.motion.reset();
+    g.ended.reset();
+    g.render.reset();
+    g.snapped.clear();
+}
+CPP
+  python3 - "$dir/main.cpp" <<'PY' || return 1
+import sys
+p = sys.argv[1]
+s = open(p).read()
+edits = [
+    ('#include "globals.hpp"\n', '#include "globals.hpp"\nvoid archelonSnapInit(HANDLE, SP<Config::Values::CBoolValue>);\nvoid archelonSnapExit();\n'),
+    ('    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_title", ::setLuaTitle);\n',
+     '    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_title", ::setLuaTitle);\n    archelonSnapInit(PHANDLE, g_pGlobalState->config.enabled);\n'),
+    ('APICALL EXPORT void PLUGIN_EXIT() {\n', 'APICALL EXPORT void PLUGIN_EXIT() {\n    archelonSnapExit();\n'),
+]
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit("anchor not found: " + old.strip())
+    s = s.replace(old, new, 1)
+open(p, "w").write(s)
+PY
+  python3 - "$dir/barDeco.cpp" <<'PY' || return 1
+import sys
+p = sys.argv[1]
+s = open(p).read()
+edits = [
+    ('#include "barDeco.hpp"\n', '#include "barDeco.hpp"\nbool archelonDrawsOwnTitlebar(PHLWINDOW w);\n'),
+    ("    m_pWindow = pWindow;\n", "    m_pWindow = pWindow;\n    m_hidden  = archelonDrawsOwnTitlebar(pWindow);\n"),
+    ("    m_hidden            = false;\n", "    m_hidden            = archelonDrawsOwnTitlebar(PWINDOW);\n"),
+]
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit("anchor not found: " + old.strip())
+    s = s.replace(old, new, 1)
+open(p, "w").write(s)
+PY
+}
+
+# Hyprland loads a plugin lazily: a function it needs that nothing provides isn't noticed
+# until the first call, and then the loader ends Hyprland, and the session with it. So
+# every function the plugin calls must be one Hyprland or a library it uses provides.
+links() {
+  local hl missing
+  hl=$(command -v Hyprland) || return 0
+  command -v nm >/dev/null || return 0
+  missing=$(comm -23 \
+    <(nm -D --undefined-only "$1" | awk '$1 == "U" { sub(/@.*/, "", $2); print $2 }' | sort -u) \
+    <({ nm -D --defined-only "$hl"
+        ldd "$hl" | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | xargs -r nm -D --defined-only 2>/dev/null
+      } | awk '{ sub(/@.*/, "", $NF); print $NF }' | sort -u))
+  [[ -z $missing ]] && return 0
+  say "The plugin calls functions Hyprland doesn't have (loading it would end the session):"
+  c++filt <<<"$missing" | sed 's/^/  /'
+  return 1
+}
+
+build() {
+  [[ -n $c && -r $HEADER ]] || { say "No Hyprland headers in /usr/include/hyprland"; return 1; }
+  for tool in curl tar make g++ pkg-config nm; do
+    command -v "$tool" >/dev/null || { say "Missing $tool (base-devel, curl)"; return 1; }
+  done
+  local ref tmp
+  ref=$(plugins_ref)
+  say "Hyprland $(tag) ($c), hyprland-plugins $ref"
+  tmp=$(mktemp -d) || return 1
+  trap 'rm -rf "$tmp"' RETURN
+  curl -fsSL --max-time 120 "https://codeload.github.com/$REPO/tar.gz/$ref" | tar -xz -C "$tmp" --strip-components=1 \
+    || { say "Download failed"; return 1; }
+  own_titlebars "$tmp/hyprbars" || { say "hyprbars changed: Archelon's addition doesn't fit"; return 1; }
+  make -C "$tmp/hyprbars" -j"$(nproc)" SRC="main.cpp barDeco.cpp BarPassElement.cpp archelon_csd.cpp archelon_snap.cpp" \
+    || { say "Build failed"; return 1; }
+  links "$tmp/hyprbars/hyprbars.so" || return 1
+  mkdir -p "$DATA/$c"
+  install -m 644 "$tmp/hyprbars/hyprbars.so" "$so.new" && mv -f "$so.new" "$so" || return 1
+  rm -f "$failed"
+  # Builds for older Hyprlands are dead weight.
+  find "$DATA" -mindepth 1 -maxdepth 1 -type d ! -name "$c" -exec rm -rf {} + 2>/dev/null
+  find "$DATA/$c" -name 'hyprbars*.so' ! -name "${so##*/}" -delete 2>/dev/null
+  say "Built $so"
+}
+
+# Tell the running Hyprland the bars are ready (user/classic.lua loads them).
+show() {
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
+  hyprctl eval 'require("user.classic").titlebars()' >/dev/null 2>&1 || true
+}
+
+case ${1:-status} in
+  path)
+    [[ -n $c && -f $so ]] && say "$so" || exit 1 ;;
+  build)
+    mkdir -p "$STATE"
+    exec 9>"$STATE/titlebars.lock"
+    flock -n 9 || { say "Already building"; exit 1; }
+    build || { mkdir -p "$DATA/$c"; date +%s >"$failed"; exit 1; }
+    show ;;
+  ensure)
+    [[ -n $c && ! -f $so ]] || { show; exit 0; }
+    if [[ -f $failed ]] && (( $(date +%s) - $(cat "$failed" 2>/dev/null || echo 0) < RETRY_AFTER )); then exit 1; fi
+    mkdir -p "$STATE"
+    exec 9>"$STATE/titlebars.lock"
+    flock -n 9 || exit 0   # already building
+    command -v notify-send >/dev/null && notify-send -a Archelon -i preferences-desktop \
+      "Classic desktop" "Getting titlebars ready for this Hyprland (about a minute)." 2>/dev/null
+    if build >"$log" 2>&1; then
+      show
+    else
+      mkdir -p "$DATA/$c"; date +%s >"$failed"
+      command -v notify-send >/dev/null && notify-send -a Archelon -i dialog-warning \
+        "Classic desktop" "Titlebars couldn't be built; windows still float. Details: archelon-titlebars" 2>/dev/null
+      exit 1
+    fi ;;
+  status)
+    if [[ -z $c ]]; then say "No Hyprland headers in /usr/include/hyprland"; exit 1; fi
+    if [[ -f $so ]]; then say "Titlebars ready for Hyprland $(tag): $so"
+    elif flock -n "$STATE/titlebars.lock" true 2>/dev/null || [[ ! -e $STATE/titlebars.lock ]]; then
+      if [[ -f $failed ]]; then
+        say "The build for Hyprland $(tag) failed; log: $log"
+        say "Try again: archelon-titlebars build"
+        [[ -f $log ]] && tail -n 15 "$log"
+        exit 1
+      fi
+      say "Not built yet for Hyprland $(tag); Classic mode (Super + Shift + K) builds it."
+    else
+      say "Building for Hyprland $(tag)..."
+    fi ;;
+  -h|--help|help)
+    sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0" ;;
+  *)
+    say "Usage: archelon-titlebars [status|path|ensure|build]"; exit 2 ;;
+esac

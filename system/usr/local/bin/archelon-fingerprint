@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# Fingerprint unlock: one guided setup for sudo, password dialogs and the lock screen.
+#
+#   archelon-fingerprint          set it up (or show how it's set up)
+#   archelon-fingerprint add      enroll another finger
+#   archelon-fingerprint status   the reader, your fingers, where they're used
+#   archelon-fingerprint off      stop using fingerprints and delete yours
+#   archelon-fingerprint offer    (quiet) succeeds when there's a reader worth setting up
+#
+# Your password always works too: a fingerprint is tried first (10 seconds, three
+# touches), then the password. With the lid closed the reader is skipped. The login
+# screen keeps asking for your password: it also unlocks the keyring your apps keep
+# their logins in, which a fingerprint can't. Built on fprintd and libfprint.
+set -Eeuo pipefail
+
+# Where it writes, for tests: ARCHELON_FP_ROOT is put in front of every system path.
+R=${ARCHELON_FP_ROOT:-}
+PAM_DIR=$R/etc/pam.d
+PAM_SERVICES=(sudo polkit-1)
+SKIP_HELPER=/usr/local/lib/archelon/fingerprint-skip
+UNRELIABLE=${ARCHELON_FP_UNRELIABLE:-/usr/share/archelon/fingerprint-unreliable}
+BEGIN='# archelon-fingerprint: begin (archelon-fingerprint off removes this)'
+END='# archelon-fingerprint: end'
+CREATED='# archelon-fingerprint: created this file'
+
+b=$'\e[1m' d=$'\e[2m' a=$'\e[38;2;225;29;72m' g=$'\e[38;2;134;239;172m' w=$'\e[38;2;252;211;77m' o=$'\e[0m'
+if [[ ! -t 1 ]]; then b='' d='' a='' g='' w='' o=''; fi
+OK=✓ NO=✗ SEL=❯
+if [[ ${TERM:-} == linux ]]; then OK=√ NO=x SEL=►; fi
+
+say()  { printf '  %s\n' "$*"; }
+done_() { printf '  %s%s%s  %-22s %s\n' "$g" "$OK" "$o" "$1" "${2:-}"; }
+warn() { printf '  %s!%s  %s\n' "$w" "$o" "$*" >&2; }
+die()  { printf '\n  %s%s%s  %s\n\n' "$a" "$NO" "$o" "$*" >&2; exit 1; }
+root() { if [[ $EUID -eq 0 || -n $R ]]; then "$@"; elif [[ -t 0 ]]; then sudo "$@"; else pkexec "$@"; fi; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- the reader -------------------------------------------------------------------
+# USB fingerprint readers, before fprintd is installed: by name, or by vendor.
+reader_usb() {   # prints "vid:pid name" for the first one found
+  local dev vid pid name
+  for dev in "$R"/sys/bus/usb/devices/*; do
+    [[ -f $dev/idVendor ]] || continue
+    vid=$(<"$dev/idVendor") pid=$(<"$dev/idProduct")
+    name="$(cat "$dev/manufacturer" 2>/dev/null) $(cat "$dev/product" 2>/dev/null)"
+    if [[ ${name,,} == *finger* ]]; then
+      printf '%s:%s %s\n' "$vid" "$pid" "${name# }"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# fprintd's default reader: its D-Bus object path, or nothing.
+fp_device() {
+  { busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager \
+      net.reactivated.Fprint.Manager GetDefaultDevice 2>/dev/null || true; } | sed -n 's/^o "\(.*\)"$/\1/p'
+}
+fp_prop() {   # fp_prop DEVICE PROPERTY
+  { busctl --system get-property net.reactivated.Fprint "$1" net.reactivated.Fprint.Device "$2" 2>/dev/null || true; } \
+    | sed -n 's/^[si] "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'
+}
+
+# Sensors that enroll but can't tell fingers apart reliably yet: not offered.
+unreliable_reason() {   # unreliable_reason "vid:pid"
+  [[ -f $UNRELIABLE ]] || return 1
+  local id reason
+  while IFS='|' read -r id reason; do
+    id=${id//[[:space:]]/}
+    [[ -z $id || $id == \#* ]] && continue
+    if [[ ${id,,} == "${1,,}" ]]; then
+      printf '%s' "${reason# }"
+      return 0
+    fi
+  done < "$UNRELIABLE"
+  return 1
+}
+
+# ---- where fingerprints are used (PAM) -----------------------------------------------
+pam_block() {
+  printf '%s\n' "$BEGIN" \
+    "auth       [success=1 default=ignore] pam_exec.so quiet $SKIP_HELPER" \
+    "auth       sufficient pam_fprintd.so max-tries=3 timeout=10" \
+    "$END"
+}
+pam_enabled() { grep -qF "$BEGIN" "$PAM_DIR/sudo" 2>/dev/null; }
+
+pam_on() {
+  local s f tmp
+  for s in "${PAM_SERVICES[@]}"; do
+    f=$PAM_DIR/$s
+    grep -qF "$BEGIN" "$f" 2>/dev/null && continue
+    tmp=$(mktemp)
+    if [[ -f $f ]]; then
+      # The block right after the #%PAM-1.0 line, before everything else.
+      awk -v blk="$(pam_block)" 'NR == 1 && /^#%PAM/ { print; print blk; next }
+                                 NR == 1 { print blk } { print }' "$f" > "$tmp"
+    elif [[ -f $R/usr/lib/pam.d/$s ]]; then
+      # The packaged file, overridden by a copy with the block (off removes the copy).
+      { echo "#%PAM-1.0"; echo "$CREATED"; pam_block; grep -v '^#%PAM' "$R/usr/lib/pam.d/$s"; } > "$tmp"
+    else
+      rm -f "$tmp"; continue
+    fi
+    root install -m644 "$tmp" "$f"
+    rm -f "$tmp"
+  done
+}
+
+pam_off() {
+  local s f tmp
+  for s in "${PAM_SERVICES[@]}"; do
+    f=$PAM_DIR/$s
+    [[ -f $f ]] || continue
+    if grep -qxF "$CREATED" "$f"; then
+      root rm -f "$f"
+    elif grep -qF "$BEGIN" "$f"; then
+      tmp=$(mktemp)
+      awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$f" > "$tmp"
+      root install -m644 "$tmp" "$f"
+      rm -f "$tmp"
+    fi
+  done
+}
+
+lock_screen() {   # lock_screen true|false: Archelon Shell's lock screen takes fingerprints
+  [[ -n $R ]] && return 0
+  have archelon-shell && archelon-shell ipc call settings set enableFprint "$1" >/dev/null 2>&1 || true
+}
+
+# ---- enrolling ----------------------------------------------------------------------
+FINGERS=(right-index-finger right-thumb right-middle-finger left-index-finger left-thumb left-middle-finger
+  right-ring-finger right-little-finger left-ring-finger left-little-finger)
+finger_name() { local f=${1//-/ }; printf '%s' "${f% finger}"; }
+
+choose_finger() {   # prints the chosen finger (ARCHELON_FP_FINGER chooses it in advance)
+  if [[ -n ${ARCHELON_FP_FINGER:-} ]]; then printf '%s' "$ARCHELON_FP_FINGER"; return 0; fi
+  local i=0 k sel=0 n=${#FINGERS[@]} rest enrolled
+  enrolled=$(fprintd-list "$USER" 2>/dev/null | sed -n 's/^ - #[0-9]*: //p')
+  printf '\n  %s?%s  %sWhich finger?%s  %s↑↓ and Enter%s\n' "$a" "$o" "$b" "$o" "$d" "$o" >&2
+  printf '\e[?25l' >&2
+  while :; do
+    for ((i = 0; i < n; i++)); do
+      local tag=""
+      grep -qx "${FINGERS[i]}" <<<"$enrolled" && tag="  ${d}(already enrolled)${o}"
+      if ((i == sel)); then printf '     %s%s%s %s%s%s%s\n' "$a" "$SEL" "$o" "$b" "$(finger_name "${FINGERS[i]}")" "$o" "$tag" >&2
+      else printf '       %s%s\n' "$(finger_name "${FINGERS[i]}")" "$tag" >&2; fi
+    done
+    IFS= read -rsn1 k </dev/tty || k=''
+    if [[ $k == $'\e' ]]; then
+      rest=''; IFS= read -rsn2 -t 0.05 rest </dev/tty || true
+      case $rest in '[A') ((sel > 0)) && sel=$((sel - 1)) ;; '[B') ((sel < n - 1)) && sel=$((sel + 1)) ;; esac
+    elif [[ -z $k ]]; then
+      break
+    fi
+    printf '\e[%dA\e[J' "$n" >&2
+  done
+  printf '\e[%dA\e[J\e[?25h' $((n + 1)) >&2
+  printf '%s' "${FINGERS[sel]}"
+}
+
+bar() {   # bar DONE TOTAL
+  local i out=""
+  for ((i = 0; i < $2; i++)); do
+    if ((i < $1)); then out+="${g}●${o}"; else out+="${d}○${o}"; fi
+  done
+  printf '%s' "$out"
+}
+
+# Enroll FINGER with a live progress line. 0 when enrolled.
+enroll() {
+  local finger=$1 stages=$2 step=0 line msg="Touch the sensor" result=1
+  printf '\n  %s%s%s: rest it flat, hold a moment, lift. A little differently each time.\n\n' \
+    "$b" "$(finger_name "$finger")" "$o"
+  while IFS= read -r line; do
+    case $line in
+      *enroll-stage-passed*) step=$((step + 1)); msg="Good. Again" ;;
+      *enroll-retry-scan*|*enroll-swipe-too-short*) msg="That one didn't read. Again" ;;
+      *enroll-finger-not-centered*) msg="Not centred: use the middle of the sensor" ;;
+      *enroll-remove-and-retry*) msg="Lift your finger, then again" ;;
+      *enroll-too-fast*) msg="A little slower" ;;
+      *enroll-duplicate*) msg="That finger is already enrolled"; result=2 ;;
+      *enroll-completed*) step=$stages; msg="Enrolled"; result=0 ;;
+      *enroll-failed*|*enroll-unknown-error*|*enroll-disconnected*|*enroll-data-full*)
+        msg="Stopped (${line#Enroll result: })"; result=1 ;;
+      *) continue ;;
+    esac
+    printf '\r\e[K  %s  %s%d/%d%s  %s' "$(bar "$step" "$stages")" "$d" "$step" "$stages" "$o" "$msg"
+  done < <(fprintd-enroll -f "$finger" 2>&1)
+  printf '\n'
+  return "$result"
+}
+
+verify() {   # verify FINGER: one check, up to three touches. 0 when recognised.
+  local finger=$1 try line
+  for try in 1 2 3; do
+    printf '  Touch it once more to check%s ... ' "$( ((try > 1)) && printf ' (try %d of 3)' "$try")"
+    while IFS= read -r line; do
+      case $line in
+        *verify-match*) printf '%s%s recognised%s\n' "$g" "$OK" "$o"; return 0 ;;
+        *verify-no-match*) printf '%snot recognised%s\n' "$w" "$o"; break ;;
+      esac
+    done < <(fprintd-verify -f "$finger" 2>&1)
+  done
+  return 1
+}
+
+# ---- commands -------------------------------------------------------------------------
+need_fprintd() {
+  if ! have fprintd-enroll; then
+    say "Installing fprintd (the fingerprint service) ..."
+    root pacman -S --needed --noconfirm fprintd >/dev/null || die "couldn't install fprintd"
+    done_ "fprintd" "installed"
+  fi
+}
+
+find_reader() {   # sets DEV, NAME, ID; dies with a clear reason when there's no usable one
+  local usb
+  usb=$(reader_usb || true)
+  ID=${usb%% *}
+  DEV=$(fp_device)
+  if [[ -z $DEV ]]; then
+    [[ -n $usb ]] && die "fprintd doesn't support this reader ($usb) yet. libfprint lists the supported ones: https://fprint.freedesktop.org/supported-devices.html"
+    die "no fingerprint reader found"
+  fi
+  NAME=$(fp_prop "$DEV" name)
+  local reason
+  if [[ -n $ID ]] && reason=$(unreliable_reason "$ID"); then
+    die "$NAME ($ID) isn't reliable enough for unlocking yet: $reason"
+  fi
+}
+
+cmd_status() {
+  printf '\n  %sFingerprint%s\n\n' "$b" "$o"
+  local usb dev fingers
+  usb=$(reader_usb || true)
+  dev=$(have fprintd-list && fp_device || true)
+  if [[ -n $dev ]]; then done_ "Reader" "$(fp_prop "$dev" name)"
+  elif [[ -n $usb ]]; then say "Reader         ${usb#* } ($( have fprintd-list && echo "not supported by fprintd" || echo "fprintd not installed"))"
+  else say "Reader         none found"; fi
+  if [[ -n $dev ]]; then
+    fingers=$(fprintd-list "$USER" 2>/dev/null | sed -n 's/^ - #[0-9]*: //p' | while read -r f; do finger_name "$f"; echo; done | paste -sd, | sed 's/,/, /g')
+    if [[ -n $fingers ]]; then done_ "Your fingers" "$fingers"; else say "Your fingers   none enrolled"; fi
+  fi
+  if pam_enabled; then done_ "Used for" "sudo, password dialogs, lock screen"; else say "Used for       nothing yet"; fi
+  printf '\n'
+}
+
+cmd_setup() {
+  printf '\n  %sFingerprint%s  %sunlock sudo, password dialogs and the lock screen%s\n\n' "$b" "$o" "$d" "$o"
+  if pam_enabled && [[ -n $(fprintd-list "$USER" 2>/dev/null | sed -n 's/^ - #[0-9]*: //p') ]]; then
+    cmd_status
+    say "Set up already. archelon-fingerprint add enrolls another finger; off turns it off."
+    return 0
+  fi
+  [[ -t 0 || -n ${ARCHELON_FP_FINGER:-} ]] || die "run it in a terminal (it needs your finger and maybe your password)"
+  need_fprintd
+  find_reader
+  done_ "Reader" "$NAME"
+  local stages finger
+  stages=$(fp_prop "$DEV" num-enroll-stages); [[ $stages =~ ^[0-9]+$ ]] || stages=5
+  finger=$(choose_finger)
+  done_ "Finger" "$(finger_name "$finger")"
+  if ! enroll "$finger" "$stages"; then
+    die "enrolling didn't finish; run archelon-fingerprint again"
+  fi
+  if ! verify "$finger"; then
+    fprintd-delete "$USER" -f "$finger" >/dev/null 2>&1 || true
+    die "it didn't recognise the finger it just enrolled, so it isn't turned on; try again, pressing a little firmer"
+  fi
+  pam_on
+  lock_screen true
+  printf '\n'
+  done_ "Used for" "sudo, password dialogs, lock screen"
+  printf '\n  %sDone.%s Your password still works everywhere, and the login screen keeps asking\n' "$b" "$o"
+  printf '  for it (it also unlocks your saved logins). More fingers: archelon-fingerprint add\n\n'
+}
+
+cmd_add() {
+  [[ -t 0 || -n ${ARCHELON_FP_FINGER:-} ]] || die "run it in a terminal"
+  need_fprintd
+  find_reader
+  local stages finger
+  stages=$(fp_prop "$DEV" num-enroll-stages); [[ $stages =~ ^[0-9]+$ ]] || stages=5
+  finger=$(choose_finger)
+  enroll "$finger" "$stages" || die "enrolling didn't finish"
+  verify "$finger" || warn "it didn't recognise it on the check; it's enrolled anyway"
+  pam_enabled || { pam_on; lock_screen true; }
+  done_ "Added" "$(finger_name "$finger")"
+}
+
+# A reader on USB, not on the unreliable list, and fingerprints not in use yet. Quick and
+# quiet (archelon-session asks at login, once), and fprintd needn't be installed.
+cmd_offer() {
+  local usb
+  usb=$(reader_usb) || return 1
+  unreliable_reason "${usb%% *}" >/dev/null && return 1
+  pam_enabled && return 1
+  return 0
+}
+
+cmd_off() {
+  pam_off
+  lock_screen false
+  if have fprintd-delete; then fprintd-delete "$USER" >/dev/null 2>&1 || true; fi
+  done_ "Fingerprint" "off; your fingers are deleted"
+}
+
+case ${1:-setup} in
+  setup) cmd_setup ;;
+  add) cmd_add ;;
+  status) cmd_status ;;
+  off) cmd_off ;;
+  offer) cmd_offer ;;
+  -h|--help) sed -n '2,/^set -E/{/^set/d;s/^# \{0,1\}//;p}' "$0" ;;
+  *) echo "usage: archelon-fingerprint [add|status|off]" >&2; exit 2 ;;
+esac

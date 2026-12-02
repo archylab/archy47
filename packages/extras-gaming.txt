@@ -1,0 +1,6 @@
+# Extras: gaming. Opt in with --with=gaming (or --gaming).
+steam
+gamemode
+lib32-gamemode
+mangohud
+lib32-mangohud

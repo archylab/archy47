@@ -1,0 +1,35 @@
+#!/bin/sh
+# archelon-screenshot area|full [delay in seconds]
+# archelon-screenshot region "X,Y WxH"   that part of the screen, in layout coordinates
+#                                        (the capture toolbar, Alt + Shift + 5, passes it)
+# Copies the shot to the clipboard and saves it to ~/Pictures/Screenshots. The bar says so
+# by the clock for a moment (a click opens it); a notification only stands in when Archelon
+# Shell isn't running.
+set -u
+mode=${1:-area}
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+mkdir -p "$dir"
+file="$dir/Screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"
+
+case $mode in
+  area)
+    geom=$(slurp -d) || exit 0          # Esc cancels quietly
+    grim -g "$geom" "$file" || exit 1 ;;
+  region)
+    geom=${2:-}
+    case $geom in *,*\ *x*) ;; *) echo "usage: archelon-screenshot region \"X,Y WxH\"" >&2; exit 2 ;; esac
+    # From the capture toolbar: let it close first.
+    [ -n "${ARCHELON_SHOT_DELAY:-}" ] && sleep "$ARCHELON_SHOT_DELAY"
+    grim -g "$geom" "$file" || exit 1 ;;
+  full)
+    # From the launcher: let its window close first (archelon-screenshot full 0.4).
+    delay=${2:-${ARCHELON_SHOT_DELAY:-}}
+    case $delay in ''|*[!0-9.]*) ;; *) sleep "$delay" ;; esac
+    grim "$file" || exit 1 ;;
+  *)
+    echo "usage: archelon-screenshot area|full [delay] | region \"X,Y WxH\"" >&2; exit 2 ;;
+esac
+
+wl-copy --type image/png < "$file"
+[ "$(archelon-shell ipc call capture shot "$file" 2>/dev/null)" = ok ] ||
+  notify-send -a Screenshot -i "$file" "Screenshot saved" "Copied to the clipboard. Saved in Pictures/Screenshots."

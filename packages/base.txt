@@ -1,0 +1,46 @@
+# Core system. Installed on every Archelon machine.
+base
+base-devel
+linux
+linux-headers
+linux-firmware
+sof-firmware           # laptop audio DSPs (Intel SST/SOF)
+alsa-ucm-conf
+alsa-utils
+dkms                   # rebuilds out-of-tree drivers on kernel updates
+
+sudo
+nano
+git
+curl
+rsync
+man-db
+man-pages
+bash-completion
+python
+lua                    # plugins: main.lua runs in a sandboxed lua (archelon-plugin)
+ufw                    # the firewall: nothing comes in unless you allow it
+apparmor               # confines programs to what they need (profiles from Arch)
+
+e2fsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+efibootmgr
+
+networkmanager
+wireless-regdb         # Wi-Fi channel and power rules for your country
+bluez
+bluez-utils
+
+pipewire
+pipewire-pulse
+pipewire-alsa
+pipewire-jack
+wireplumber
+
+power-profiles-daemon
+fwupd
+bolt                   # Thunderbolt
+lm_sensors
+zram-generator

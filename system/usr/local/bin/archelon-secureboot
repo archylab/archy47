@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# Secure Boot with your own keys, so the boot files can't be swapped for ones that steal
+# the disk password: the boot loader, the kernel, its initramfs and its command line are
+# signed together (unified kernel images), and the firmware starts nothing unsigned.
+#
+#   archelon-secureboot            where this computer is, and the next step
+#   archelon-secureboot prepare    your keys; signed kernel images; the boot loader signed.
+#                                  Changes nothing about starting yet: restart once to
+#                                  check it all starts, before the firmware step.
+#   archelon-secureboot firmware   restart into the firmware settings (to clear its keys,
+#                                  "Setup Mode", or to turn Secure Boot on)
+#   archelon-secureboot enroll     in Setup Mode: put your keys in the firmware, next to
+#                                  Microsoft's (graphics cards' own firmware needs them)
+#   archelon-secureboot undo       back to the unsigned boot entries prepare replaced
+#
+# The steps: prepare, restart (check it starts), firmware (clear the keys / Setup Mode),
+# enroll, firmware again (Secure Boot on). Kernel and boot loader updates are signed
+# automatically from then on (sbctl's pacman hook and mkinitcpio). systemd-boot only.
+set -Eeuo pipefail
+
+BACKUP=/var/lib/archelon/secureboot-backup
+ENROLLED=/var/lib/archelon/secureboot-enrolled   # enroll ran: your keys are in the firmware
+PRESET=/etc/mkinitcpio.d/linux.preset
+CMDLINE=/etc/kernel/cmdline
+CMDLINE_RECOVERY=/etc/kernel/cmdline-recovery
+BOOTX=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+
+say() { printf '  %s\n' "$*"; }
+die() { printf 'archelon-secureboot: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,/^set -E/{/^set/d;s/^# \{0,1\}//;p}' "$0"; }
+
+[[ ${1:-} = -h || ${1:-} = --help ]] && { usage; exit 0; }
+cmd=${1:-status}
+case $cmd in status|prepare|firmware|enroll|undo) ;; *) usage >&2; exit 2 ;; esac
+
+# Root for everything but the status (sudo in a terminal, the password dialog without).
+if ((EUID != 0)) && [[ $cmd != status ]]; then
+  if [[ -t 0 ]]; then exec sudo "$0" "$@"; else exec pkexec "$0" "$@"; fi
+fi
+
+[[ -d /sys/firmware/efi ]] || die "this computer didn't start in UEFI mode; Secure Boot needs UEFI"
+# The boot partition is root-only on Archelon installs: the status reads what a user can.
+ESP=$(bootctl --print-esp-path 2>/dev/null || echo /boot)
+if ((EUID == 0)); then
+  bootctl is-installed >/dev/null 2>&1 || die "this only works with systemd-boot (what the Archelon USB installer sets up)"
+fi
+UKI=$ESP/EFI/Linux/archelon-linux.efi
+UKI_RECOVERY=$ESP/EFI/Linux/archelon-linux-recovery.efi
+
+efivar() {   # efivar NAME: 1, 0, or "" if the firmware doesn't say
+  local f
+  f=$(find /sys/firmware/efi/efivars -maxdepth 1 -name "$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | head -n 1)
+  [[ -n $f ]] || return 0
+  od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d ' '
+}
+sb_on() { [[ $(efivar SecureBoot) = 1 ]]; }
+setup_mode() { [[ $(efivar SetupMode) = 1 ]]; }
+have_keys() {   # the key folders are root-only, the public certificates in them aren't always
+  [[ -e /var/lib/sbctl/keys/db/db.pem || -e /var/lib/sbctl/keys/db/db.key || -d /var/lib/sbctl/keys/db \
+     || -e /usr/share/secureboot/keys/db/db.key ]]
+}
+prepared() { [[ -f $CMDLINE ]] && grep -q '^default_uki=' "$PRESET" 2>/dev/null; }
+
+status() {
+  printf '\nSecure Boot\n\n'
+  if sb_on; then say "Secure Boot: on"; else say "Secure Boot: off"; fi
+  if setup_mode; then say "firmware: Setup Mode (ready for your keys)"; else say "firmware: its own keys set"; fi
+  if have_keys; then say "your keys: created"; else say "your keys: not yet"; fi
+  if prepared; then say "kernel: signed unified images ($(basename "$UKI"))"; else say "kernel: unsigned boot entries"; fi
+  printf '\n'
+  if sb_on && prepared; then
+    say "All set: the firmware only starts what your keys signed."
+    if command -v sbctl >/dev/null; then
+      if sbctl verify 2>/dev/null | grep -q 'is not signed'; then say "but some boot files aren't signed: sbctl verify"; fi
+    fi
+  elif ! prepared; then
+    say "Next: archelon-secureboot prepare   (then restart once to check it all starts)"
+  elif setup_mode; then
+    say "Next: archelon-secureboot enroll"
+  elif [[ -f $ENROLLED ]]; then
+    say "Your keys are in the firmware. Next: restart. If Secure Boot is still off after"
+    say "that, turn it on in the firmware settings (archelon-secureboot firmware)."
+  elif sb_on; then
+    :
+  else
+    say "Next: clear the firmware's Secure Boot keys (Setup Mode), then archelon-secureboot enroll."
+    say "      archelon-secureboot firmware restarts into the firmware settings. The option is"
+    say "      usually under Security or Boot: \"Erase all Secure Boot settings\", \"Clear keys\""
+    say "      or \"Reset to Setup Mode\" (some need a supervisor password set first)."
+    say "      Once enrolled: Secure Boot on, in the same place."
+  fi
+  printf '\n'
+}
+
+# The options line of the boot entry the computer starts (loader.conf's default, else the
+# first entry that isn't the recovery one).
+entry_options() {   # entry_options recovery|default
+  local def e
+  def=$(sed -n 's/^default[[:space:]]\+//p' "$ESP/loader/loader.conf" 2>/dev/null | head -n 1)
+  for e in "$ESP"/loader/entries/*.conf; do
+    [[ -f $e ]] || continue
+    grep -q '^linux[[:space:]]\+/vmlinuz-linux$' "$e" || continue
+    if [[ $1 = recovery ]]; then
+      grep -qiE 'fallback|recovery' <<<"${e##*/}$(grep '^title' "$e")" || continue
+    else
+      grep -qiE 'fallback|recovery' <<<"${e##*/}" && continue
+      [[ -n $def && ${e##*/} != "$def" ]] && continue
+    fi
+    sed -n 's/^options[[:space:]]*//p' "$e" | head -n 1
+    return 0
+  done
+  return 1
+}
+
+prepare() {
+  if prepared && have_keys; then say "already prepared"; status; return 0; fi
+  [[ -f $PRESET ]] || die "no $PRESET (only the 'linux' kernel is handled)"
+  command -v sbctl >/dev/null || pacman -S --needed --noconfirm sbctl
+  if command -v snapper >/dev/null && [[ -f /etc/snapper/configs/root ]]; then
+    snapper -c root create -d "before Secure Boot (archelon-secureboot prepare)" || true
+  fi
+
+  # The current boot setup, kept for undo.
+  mkdir -p "$BACKUP/entries"
+  [[ -f $BACKUP/linux.preset ]] || cp -a "$PRESET" "$BACKUP/linux.preset"
+  [[ -f $BACKUP/loader.conf ]] || cp -a "$ESP/loader/loader.conf" "$BACKUP/loader.conf" 2>/dev/null || true
+
+  # The command lines, from the entries the computer starts with today.
+  local opts rec
+  opts=$(entry_options default) || die "no boot entry for /vmlinuz-linux in $ESP/loader/entries"
+  rec=$(entry_options recovery || true)
+  if [[ -z $rec ]]; then
+    rec=$(tr ' ' '\n' <<<"$opts" | grep -vE '^(quiet|splash|loglevel=.*|rd\.udev\.log_level=.*|udev\.log_level=.*|systemd\.show_status=.*|rd\.systemd\.show_status=.*|vt\.global_cursor_default=.*)$' | tr '\n' ' ')
+  fi
+  mkdir -p /etc/kernel
+  printf '%s\n' "$opts" > "$CMDLINE"
+  printf '%s\n' "${rec% }" > "$CMDLINE_RECOVERY"
+
+  # The microcode goes into the image (separate initrd lines don't exist for these).
+  local conf=/etc/mkinitcpio.conf f
+  for f in /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/*.conf; do
+    [[ -f $f ]] && grep -q '^HOOKS=' "$f" && conf=$f
+  done
+  if ! grep -qE '^HOOKS=.*\bmicrocode\b' "$conf"; then
+    sed -i -E '/^HOOKS=/ s/\bautodetect\b/autodetect microcode/' "$conf"
+  fi
+
+  have_keys || sbctl create-keys
+
+  cat > "$PRESET" <<EOF
+# Archelon: signed unified kernel images (archelon-secureboot; the old preset is in
+# $BACKUP). The command lines: $CMDLINE and $CMDLINE_RECOVERY.
+ALL_kver="/boot/vmlinuz-linux"
+PRESETS=('default' 'fallback')
+
+default_uki="$UKI"
+default_options="--cmdline $CMDLINE"
+
+fallback_uki="$UKI_RECOVERY"
+fallback_options="-S autodetect --cmdline $CMDLINE_RECOVERY"
+EOF
+
+  # The boot loader, signed where bootctl takes it from (it prefers the .signed copy) and
+  # where it is now; sbctl's pacman hook signs it again on every update.
+  sbctl sign -s -o "$BOOTX.signed" "$BOOTX"
+  bootctl install --variables=no --graceful >/dev/null 2>&1 || bootctl update --graceful
+  for f in "$ESP/EFI/systemd/systemd-bootx64.efi" "$ESP/EFI/BOOT/BOOTX64.EFI"; do
+    [[ -f $f ]] && sbctl sign -s "$f"
+  done
+
+  # The images (mkinitcpio, signed by sbctl's post hook), then the old entries moved
+  # aside: systemd-boot lists the images by itself.
+  mkinitcpio -P
+  [[ -f $UKI ]] || die "mkinitcpio made no $UKI; nothing else changed (archelon-secureboot undo)"
+  sbctl sign -s "$UKI" >/dev/null 2>&1 || true
+  # The plain kernel too: nothing boots it directly any more, but signed it does no harm
+  # if anything ever does, and sbctl's hook keeps it signed through kernel updates.
+  [[ -f $ESP/vmlinuz-linux ]] && { sbctl sign -s "$ESP/vmlinuz-linux" >/dev/null 2>&1 || true; }
+  [[ -f $UKI_RECOVERY ]] && { sbctl sign -s "$UKI_RECOVERY" >/dev/null 2>&1 || true; }
+  for f in "$ESP"/loader/entries/*.conf; do
+    [[ -f $f ]] || continue
+    grep -q '^linux[[:space:]]\+/vmlinuz-linux$' "$f" && mv "$f" "$BACKUP/entries/"
+  done
+  if grep -q '^default' "$ESP/loader/loader.conf" 2>/dev/null; then
+    sed -i -E "s/^default .*/default ${UKI##*/}/" "$ESP/loader/loader.conf"
+  else
+    echo "default ${UKI##*/}" >> "$ESP/loader/loader.conf"
+  fi
+  # Editing the command line at the boot menu would undo the point; signed images ignore
+  # it with Secure Boot on anyway.
+  grep -q '^editor' "$ESP/loader/loader.conf" || echo "editor no" >> "$ESP/loader/loader.conf"
+
+  if sbctl verify 2>/dev/null | grep -q 'is not signed'; then
+    sbctl verify || true
+    die "some boot files aren't signed (above); archelon-secureboot undo puts the old setup back"
+  fi
+  say "Prepared: your keys, signed kernel images, signed boot loader."
+  say "Restart now to check it all starts (nothing about the firmware has changed)."
+  say "Then: archelon-secureboot firmware, and clear the Secure Boot keys (Setup Mode)."
+}
+
+enroll() {
+  prepared || die "not prepared yet: archelon-secureboot prepare first"
+  setup_mode || die "the firmware isn't in Setup Mode: clear its Secure Boot keys first (archelon-secureboot firmware)"
+  sbctl enroll-keys --microsoft
+  mkdir -p "${ENROLLED%/*}" && date -u +%FT%TZ > "$ENROLLED"
+  say "Your keys are in the firmware (with Microsoft's, for graphics cards' own firmware)."
+  say "Last step: archelon-secureboot firmware, and turn Secure Boot on (some firmware"
+  say "turns it on by itself). Then archelon-secureboot shows its state."
+  if command -v fwupdmgr >/dev/null; then
+    say "Afterwards, the firmware's revocation list (dbx) can be brought up to date:"
+    say "  fwupdmgr refresh && fwupdmgr update"
+  fi
+}
+
+undo() {
+  [[ -f $BACKUP/linux.preset ]] || die "nothing to undo (no backup in $BACKUP)"
+  cp -a "$BACKUP/linux.preset" "$PRESET"
+  local f
+  for f in "$BACKUP"/entries/*.conf; do [[ -f $f ]] && cp -a "$f" "$ESP/loader/entries/"; done
+  [[ -f $BACKUP/loader.conf ]] && cp -a "$BACKUP/loader.conf" "$ESP/loader/loader.conf"
+  rm -f "$ENROLLED"
+  mkinitcpio -P
+  rm -f "$UKI" "$UKI_RECOVERY"
+  say "Back to the unsigned boot entries. If Secure Boot is on, turn it off in the firmware"
+  say "first (archelon-secureboot firmware), or the computer won't start."
+}
+
+case $cmd in
+  status)   status ;;
+  prepare)  prepare ;;
+  enroll)   enroll ;;
+  undo)     undo ;;
+  firmware) say "Restarting into the firmware settings..."; systemctl reboot --firmware-setup ;;
+esac

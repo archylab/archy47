@@ -1,0 +1,38 @@
+id = "quick-links"
+name = "Quick links"
+version = "1.0.0"
+description = "Places you open a lot, from Beacon. Make it yours: copy this folder to ~/.config/archelon/plugins/quick-links and edit the links (yours wins over the built-in)."
+archelon = ">=0.8"
+author = "Archelon"
+permissions = ["open"]
+
+[[beacon]]
+title = "GitHub notifications"
+keywords = ["github", "notifications", "inbox"]
+icon = "notifications"
+action = { open = "https://github.com/notifications" }
+
+[[beacon]]
+title = "GitHub pull requests"
+keywords = ["github", "pull requests", "prs", "review"]
+icon = "merge"
+action = { open = "https://github.com/pulls" }
+
+[[beacon]]
+title = "GitLab to-do list"
+keywords = ["gitlab", "todo", "to-do", "merge requests"]
+icon = "checklist"
+action = { open = "https://gitlab.com/dashboard/todos" }
+
+[[beacon]]
+title = "Archelon on GitHub"
+subtitle = "Releases, issues, the source"
+keywords = ["archelon", "github", "issues", "releases"]
+icon = "code"
+action = { open = "https://github.com/getarchelon/archelon-linux" }
+
+[[beacon]]
+title = "Arch Wiki"
+keywords = ["arch", "wiki", "docs", "help"]
+icon = "menu_book"
+action = { open = "https://wiki.archlinux.org" }

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Archelon's file chooser for apps: the desktop portal's backend
+(org.freedesktop.impl.portal.FileChooser). When an app asks the portal for a file,
+xdg-desktop-portal asks this, and this asks the shell's own picker through
+archelon-file-picker. Started by D-Bus when first needed; one thread per open dialog.
+
+Chosen by /etc/xdg/xdg-desktop-portal/hyprland-portals.conf, described to the portal by
+/usr/share/xdg-desktop-portal/portals/archelon.portal.
+"""
+import mimetypes
+import os
+import re
+import subprocess
+import sys
+import threading
+import urllib.parse
+
+from jeepney import DBusAddress, HeaderFields, MessageType, new_error, new_method_call, new_method_return
+from jeepney.io.blocking import open_dbus_connection
+
+NAME = "org.freedesktop.impl.portal.desktop.archelon"
+PATH = "/org/freedesktop/portal/desktop"
+CHOOSER = "org.freedesktop.impl.portal.FileChooser"
+REQUEST = "org.freedesktop.impl.portal.Request"
+PICKER = os.environ.get("ARCHELON_FILE_PICKER", "archelon-file-picker")
+DONE, CANCELLED, FAILED = 0, 1, 2
+
+INTROSPECTION = """<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+ <interface name="org.freedesktop.impl.portal.FileChooser">
+  %s
+ </interface>
+</node>""" % "\n  ".join(
+    f'<method name="{m}"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>'
+    f'<arg type="s" direction="in"/><arg type="a{{sv}}" direction="in"/><arg type="u" direction="out"/>'
+    f'<arg type="a{{sv}}" direction="out"/></method>' for m in ("OpenFile", "SaveFile", "SaveFiles"))
+
+
+def opt(options, key, default=None):
+    """One of a{sv}'s values (jeepney gives each as (signature, value))."""
+    v = options.get(key)
+    return v[1] if v is not None else default
+
+
+def text(raw):
+    """A path the portal sends as bytes ending in NUL."""
+    if not raw:
+        return ""
+    return bytes(raw).split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
+
+
+def unbracket(glob):
+    """GTK writes *.[pP][nN][gG] to mean any case; the picker ignores case already."""
+    return re.sub(r"\[(.)(.)\]", lambda m: m.group(1) if m.group(1).lower() == m.group(2).lower() else m.group(0), glob)
+
+
+def globs_of(options):
+    """The portal's filters as globs: everything any of them allows, since the picker has
+    no menu of file types. [] means anything (also when a filter can't be put as globs)."""
+    filters = list(opt(options, "filters", []))
+    out = []
+    for _name, rules in filters:
+        for kind, pattern in rules:
+            if kind == 0:
+                g = unbracket(pattern)
+                if g in ("*", "*.*"):
+                    return []
+                out.append(g)
+            elif pattern.endswith("/*"):
+                exts = [e for e, t in mimetypes.types_map.items() if t.startswith(pattern[:-1])]
+                if not exts:
+                    return []
+                out += ["*" + e for e in exts]
+            else:
+                exts = mimetypes.guess_all_extensions(pattern)
+                if not exts:
+                    return []
+                out += ["*" + e for e in exts]
+    return sorted(set(out))
+
+
+class Backend:
+    def __init__(self):
+        self.conn = open_dbus_connection("SESSION")
+        self.sending = threading.Lock()
+        self.dialogs = {}          # request handle -> the picker's process
+        bus = DBusAddress("/org/freedesktop/DBus", "org.freedesktop.DBus", "org.freedesktop.DBus")
+        reply = self.conn.send_and_get_reply(new_method_call(bus, "RequestName", "su", (NAME, 4)))   # 4: don't queue
+        if reply.body[0] != 1:
+            sys.exit(0)            # another one already answers
+
+    def send(self, msg):
+        with self.sending:
+            self.conn.send(msg)
+
+    def run(self):
+        while True:
+            try:
+                msg = self.conn.receive()
+            except (ConnectionError, EOFError):
+                return                 # the session ended
+            if msg.header.message_type != MessageType.method_call:
+                continue
+            f = msg.header.fields
+            path, iface, member = f.get(HeaderFields.path), f.get(HeaderFields.interface), f.get(HeaderFields.member)
+            try:
+                if iface == CHOOSER and path == PATH and member in ("OpenFile", "SaveFile", "SaveFiles"):
+                    threading.Thread(target=self.choose, args=(msg, member), daemon=True).start()
+                elif iface == REQUEST and member == "Close":
+                    proc = self.dialogs.get(path)
+                    if proc:
+                        proc.terminate()       # the picker closes its window when stopped
+                    self.send(new_method_return(msg))
+                elif iface == "org.freedesktop.DBus.Introspectable" and member == "Introspect":
+                    self.send(new_method_return(msg, "s", (INTROSPECTION if path == PATH else "<node/>",)))
+                elif iface == "org.freedesktop.DBus.Peer" and member == "Ping":
+                    self.send(new_method_return(msg))
+                else:
+                    self.send(new_error(msg, "org.freedesktop.DBus.Error.UnknownMethod"))
+            except Exception as e:      # noqa: BLE001 - one bad call isn't the end of the service
+                print(f"portal-filechooser: {member}: {e}", file=sys.stderr)
+
+    def choose(self, msg, member):
+        try:
+            handle, _app, _parent, title, options = msg.body
+            response, results = self.ask(handle, member, title, options)
+        except Exception as e:          # noqa: BLE001
+            print(f"portal-filechooser: {member}: {e}", file=sys.stderr)
+            response, results = FAILED, {}
+        self.send(new_method_return(msg, "ua{sv}", (response, results)))
+
+    def ask(self, handle, member, title, options):
+        argv = [PICKER]
+        if title:
+            argv += ["--title", title]
+        folder = text(opt(options, "current_folder"))
+        names = []
+        if member == "OpenFile":
+            if opt(options, "directory", False):
+                argv.append("--folder")
+            else:
+                if opt(options, "multiple", False):
+                    argv.append("--multiple")
+                for g in globs_of(options):
+                    argv += ["--filter", g]
+        elif member == "SaveFile":
+            argv.append("--save")
+            current = text(opt(options, "current_file"))
+            name = opt(options, "current_name", "") or os.path.basename(current)
+            if name:
+                argv += ["--name", name]
+            folder = folder or os.path.dirname(current)
+        else:                           # SaveFiles: a folder for the given names
+            argv.append("--folder")
+            names = [os.path.basename(text(n)) for n in opt(options, "files", [])]
+        if folder:
+            argv += ["--path", folder]
+
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
+        self.dialogs[handle] = proc
+        try:
+            out, _ = proc.communicate()
+        finally:
+            self.dialogs.pop(handle, None)
+        paths = [p for p in out.split("\n") if p.startswith("/")]
+        if proc.returncode == 2:
+            return FAILED, {}
+        if proc.returncode != 0 or not paths:
+            return CANCELLED, {}
+        if names:
+            paths = [os.path.join(paths[0], n) for n in names if n]
+        uris = ["file://" + urllib.parse.quote(p) for p in paths]
+        results = {"uris": ("as", uris)}
+        current = opt(options, "current_filter")
+        if current is not None:
+            results["current_filter"] = ("(sa(us))", current)
+        return DONE, results
+
+
+if __name__ == "__main__":
+    Backend().run()

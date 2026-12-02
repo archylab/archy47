@@ -1,0 +1,44 @@
+id = "power"
+name = "Power"
+version = "1.0.0"
+description = "Lock, sleep, restart, shut down, log out."
+archelon = ">=0.8"
+author = "Archelon"
+permissions = ["exec:archelon-shell", "exec:systemctl"]
+
+[[beacon]]
+title = "Lock the screen"
+subtitle = "Super + Alt + L"
+keywords = ["lock", "away"]
+icon = "lock"
+action = { run = ["archelon-shell", "ipc", "call", "lock", "lock"] }
+
+[[beacon]]
+title = "Sleep"
+subtitle = "Suspend"
+keywords = ["sleep", "suspend", "nap"]
+icon = "bedtime"
+action = { run = ["systemctl", "suspend"] }
+
+[[beacon]]
+title = "Restart"
+subtitle = "Reboot the computer"
+keywords = ["restart", "reboot"]
+icon = "restart_alt"
+confirm = true
+action = { run = ["systemctl", "reboot"] }
+
+[[beacon]]
+title = "Shut down"
+subtitle = "Power off the computer"
+keywords = ["shut down", "shutdown", "power off", "turn off"]
+icon = "power_settings_new"
+confirm = true
+action = { run = ["systemctl", "poweroff"] }
+
+[[beacon]]
+title = "Log out"
+subtitle = "End the session · Super + Shift + M"
+keywords = ["log out", "logout", "sign out"]
+icon = "logout"
+action = { run = ["archelon-shell", "ipc", "call", "powermenu", "toggle"] }

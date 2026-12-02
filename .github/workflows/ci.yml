@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck -x -s bash install.sh lib/*.sh steps/*.sh \
+            tools/*.sh tests/*.sh \
+            system/usr/local/bin/archelon-update system/usr/local/bin/archelon-rollback migrations/*.sh \
+            system/usr/local/bin/archelon-secureboot system/usr/local/bin/archelon-docker-sudoless \
+            system/usr/local/bin/archelon-fingerprint
+          python3 -m py_compile system/usr/local/bin/archelon-theme \
+            system/usr/local/bin/archelon-plugin system/usr/local/bin/archelon-style \
+            branding/logo/generate.py
+          shellcheck -s sh branding/apply-os-release system/usr/local/bin/hypr-session \
+            system/usr/local/bin/archelon-screenshot system/usr/local/bin/archelon-record system/usr/local/bin/archelon-session \
+            system/usr/local/lib/archelon/tidy-launcher system/usr/local/lib/archelon/developer-folder get.sh \
+            system/usr/local/lib/archelon/keyring-default system/usr/local/bin/docker system/usr/local/lib/archelon/fingerprint-skip \
+            system/usr/local/bin/archelon-plugin-create system/usr/local/bin/archelon-shell system/usr/local/bin/archelon-open-with \
+            config/hypr/check.sh .githooks/pre-commit
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GPU and CPU detection on made-up machines
+        run: tests/hardware.sh
+      - name: archelon-update and its migrations, in a throwaway home
+        run: |
+          sudo apt-get install -y -qq lua5.4 >/dev/null
+          tests/migrations.sh
+      - name: fingerprint setup
+        run: tests/fingerprint.sh
+      - name: 3-finger swipe, the workspace row, hold Super
+        run: |
+          sudo apt-get install -y -qq lua5.4 >/dev/null
+          lua5.4 tests/gestures.lua
+          lua5.4 tests/workspaces.lua
+          lua5.4 tests/superkeys.lua
+      - name: archelon-update follows signed releases only
+        run: tests/releases.sh
+      - name: Beacon's thinking (calculator, units, money, colours, dates, ranking, plugin pages)
+        run: node tests/beacon.mjs
+      - name: Archelon Settings (its logic, and every section of its schema)
+        run: node tests/settings.mjs
+      - name: Archelon Bar (widget lists, sizes, which bars on which screen)
+        run: node tests/bar.mjs
+      - name: notifications and indicators (placement, stacks, the centre's groups, times, rich text)
+        run: node tests/notifications.mjs
+      - name: plugins in the shell (widgets, tiles, Beacon results, Settings pages)
+        run: node tests/plugins.mjs
+      - name: plugins (manifests, the Lua sandbox, permissions, serve, the built-in plugins)
+        run: |
+          sudo apt-get install -y -qq lua5.4 >/dev/null
+          sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+          tests/plugins.sh
+          tests/file-picker.sh
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks (whole history)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            git /repo --config /repo/.gitleaks.toml --redact --no-banner
+
+  dry-run:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: installer dry run in an Arch container
+        run: |
+          pacman -Sy --noconfirm --needed sudo rsync curl git systemd
+          useradd -m tester
+          cp -r . /home/tester/archelon && chown -R tester: /home/tester/archelon
+          mkdir -p /run/systemd/system
+          su tester -c 'cd ~/archelon && ./install.sh --dry-run --yes'

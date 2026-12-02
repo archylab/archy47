@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Archelon
+Description=The Archelon logo with pulsing pixel dots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/archelon
+ScriptFile=/usr/share/plymouth/themes/archelon/archelon.script

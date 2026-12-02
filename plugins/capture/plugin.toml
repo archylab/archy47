@@ -1,0 +1,42 @@
+id = "capture"
+name = "Screenshots and recording"
+version = "1.1.0"
+description = "Screenshots to the clipboard and Pictures; screen recordings to Videos."
+archelon = ">=0.8"
+author = "Archelon"
+permissions = ["exec:archelon-screenshot", "exec:archelon-record", "exec:archelon-shell"]
+
+[[beacon]]
+title = "Screenshot or record"
+subtitle = "The screen, a window or a selection · Alt + Shift + 5"
+keywords = ["screenshot", "record", "screen recording", "capture", "window", "toolbar"]
+icon = "screenshot_region"
+action = { run = ["archelon-shell", "ipc", "call", "capture", "toolbar"] }
+
+[[beacon]]
+title = "Screenshot an area"
+subtitle = "To the clipboard and Pictures · Alt + Shift + 4"
+keywords = ["screenshot", "capture", "snip", "print"]
+icon = "screenshot_region"
+action = { run = ["archelon-screenshot", "area"] }
+
+[[beacon]]
+title = "Screenshot the screen"
+subtitle = "To the clipboard and Pictures · Alt + Shift + 3"
+keywords = ["screenshot", "capture", "print", "full screen"]
+icon = "screenshot_monitor"
+action = { run = ["archelon-screenshot", "full", "0.4"] }
+
+[[beacon]]
+title = "Record an area"
+subtitle = "Video to Videos/Recordings · Ctrl + Print"
+keywords = ["record", "screen recording", "video", "capture"]
+icon = "videocam"
+action = { run = ["archelon-record", "area"] }
+
+[[beacon]]
+title = "Stop recording"
+subtitle = "Saves it and copies the file"
+keywords = ["stop", "record", "recording"]
+icon = "stop_circle"
+action = { run = ["archelon-record", "stop"] }

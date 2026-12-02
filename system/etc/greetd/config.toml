@@ -1,0 +1,8 @@
+# Archelon login screen.
+[terminal]
+vt = 1
+
+[default_session]
+# Quiet greys only, a narrow box, and a long-form clock.
+command = "tuigreet --time --time-format '%A %-d %B   %H:%M' --remember --remember-session --asterisks --greeting 'Archelon' --width 56 --window-padding 3 --container-padding 3 --prompt-padding 1 --theme 'border=darkgray;title=gray;greet=white;prompt=gray;input=white;time=gray;action=darkgray;button=gray;container=black' --cmd /usr/local/bin/hypr-session"
+user = "greeter"

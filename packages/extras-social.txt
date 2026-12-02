@@ -1,0 +1,3 @@
+# Extras: social and music. Opt in with --with=social.
+signal-desktop
+spotify-launcher

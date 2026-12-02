@@ -1,0 +1,96 @@
+#!/bin/sh
+# Make a plugin from a description (Beacon › Plugins › Create, Settings › Plugins).
+#
+#   archelon-plugin-create [--agent <cmd>] "<what you want>"
+#        an agent builds it: it first asks what to call it (nothing is made before), then
+#        builds, checks and tests it, and asks before publishing, in a terminal. <cmd>
+#        is one of --agents; without --agent, the first of them.
+#   archelon-plugin-create --agents
+#        the agents installed here, as command:Name
+#   archelon-plugin-create --blank ["<what you want>"]
+#        a ready-to-edit plugin, no agent: asks for its name (in the terminal it runs in).
+#
+# Agents work from /usr/share/archelon/plugins-guide.md.
+set -eu
+
+guide=/usr/share/archelon/plugins-guide.md
+
+# Installed agents, one "command:Name" per line, in preference order.
+installed() {
+  while IFS=: read -r cmd name; do
+    command -v "$cmd" >/dev/null 2>&1 && printf '%s:%s\n' "$cmd" "$name"
+  done <<EOF
+claude:Claude Code
+codex:Codex
+agy:Antigravity
+grok:Grok
+opencode:OpenCode
+EOF
+}
+
+blank=0 agent=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --agents) installed; exit 0 ;;
+    --blank) blank=1; shift ;;
+    --agent) agent=${2:-}; shift 2 ;;
+    *) break ;;
+  esac
+done
+want=$*
+
+# A suggested id from the description: its first few words, lower-case, joined with -.
+suggest=$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9 ]//g' | tr -s ' ' '\n' \
+  | grep -v -x -E 'a|an|the|that|my|me|i|to|and|of|for|in|on|when|with|it|show|make|plugin' \
+  | head -n 3 | paste -sd- -)
+case $suggest in [a-z]?*) ;; *) suggest=my-plugin ;; esac
+suggest=$(printf '%s' "$suggest" | cut -c1-40)
+
+if [ "$blank" = 1 ]; then
+  printf 'What should the plugin be called? [%s] ' "$suggest"
+  read -r name || name=
+  name=$(printf '%s' "${name:-$suggest}" | tr '[:upper:]' '[:lower:]' | tr -s ' ' '-' | tr -cd 'a-z0-9-')
+  n=$name i=2
+  while [ -e "$HOME/.config/archelon/plugins/$n" ]; do n=$name-$i; i=$((i + 1)); done
+  archelon-plugin new "$n"
+  printf '\n  Its folder: %s\n  The guide:  %s\n\n' "$HOME/.config/archelon/plugins/$n" "$guide"
+  exit 0
+fi
+
+[ -n "$want" ] || { echo "archelon-plugin-create: say what the plugin should do" >&2; exit 2; }
+
+prompt="Build an Archelon plugin that does this: $want
+
+Read $guide first and follow it exactly (archelon-plugin check rejects anything else).
+0. Before making anything, ask me about it: what exactly it should do (anything that
+   isn't clear from the description), what to call it, and what its folder should be
+   named (its id: lower-case letters, digits and -, for example $suggest). Suggest a
+   name and an id, and wait for my answers.
+1. Then run: archelon-plugin new <the id we agreed>
+2. Edit ~/.config/archelon/plugins/<id>/plugin.toml (its name is the one we agreed), and
+   main.lua only if it needs logic (prefer the no-code run/open/notify actions). Ask for
+   the fewest permissions that work.
+3. Run archelon-plugin check on it until it is valid.
+4. Run each action with archelon-plugin run <id> <action> and fix what goes wrong
+   (archelon-plugin log <id> shows errors). It shows up in Beacon already.
+5. Write its README.md: what it does, its permissions, how to install it.
+6. Tell me what you built and what it may do, then ask whether to publish it to GitHub.
+   Only if I say yes: archelon-plugin publish <id> --yes, and give me the link."
+
+# The agent in a terminal, started with the prompt.
+[ -n "$agent" ] || agent=$(installed | head -n1 | cut -d: -f1)
+[ -n "$agent" ] || { echo "archelon-plugin-create: no agent is installed (claude, codex, ...); use --blank" >&2; exit 2; }
+installed | cut -d: -f1 | grep -qx -- "$agent" \
+  || { echo "archelon-plugin-create: $agent isn't installed (archelon-plugin-create --agents)" >&2; exit 2; }
+# Through a small script, so the prompt reaches the agent as one argument whatever is in
+# it (a terminal may join -e's arguments into one shell command).
+dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/archelon-plugin-create.XXXXXX")
+printf '%s' "$prompt" > "$dir/prompt"
+cat > "$dir/run" <<EOF
+#!/bin/sh
+prompt=\$(cat "$dir/prompt")
+rm -rf "$dir"
+exec "$agent" "\$prompt"
+EOF
+chmod +x "$dir/run"
+exec ghostty --title="New plugin" -e "$dir/run"
