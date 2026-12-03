@@ -63,13 +63,26 @@ ArchelonBarWidget {
                         urgent: root.records[i]?.urgent === true
                     }));
         }
-        onClicked: index => model.switchTo(model.workspaceList[index])
+        onClicked: index => root.jump(index)
         onHomeClicked: root.goHome()
         onSecondary: root.activate(Qt.RightButton)
         onWheel: event => {
             event.accepted = true;
             model.handleWheel(event);
         }
+    }
+
+    // A click goes straight there, without the slide (user/workspaces.lua's jump).
+    function jump(index) {
+        const ws = root.records[index];
+        const name = root.barScreen?.name;
+        if (!CompositorService.isHyprland || !ws || ws.special || !(ws.id > 0)) {
+            model.switchTo(model.workspaceList[index]);
+            return;
+        }
+        if (!model.followFocus && name && name !== Hyprland.focusedMonitor?.name)
+            HyprlandService.focusMonitor(name);
+        Quickshell.execDetached(["hyprctl", "eval", "require(\"user.workspaces\").jump(" + ws.id + ")"]);
     }
 
     function goHome() {
