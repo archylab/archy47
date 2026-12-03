@@ -1636,9 +1636,10 @@ var LOCAL_SPEC = {
                 position: 0,
                 screenPreferences: ["all"],
                 showOnLastDisplay: true,
-                leftWidgets: ["launcherButton", "workspaceSwitcher", "focusedWindow"],
-                centerWidgets: ["music", "clock", "weather"],
-                rightWidgets: ["systemTray", "clipboard", "cpuUsage", "memUsage", "notificationButton", "battery", "controlCenterButton"],
+                // One row of icons, top right (no words, no figures: the popouts have them).
+                leftWidgets: [],
+                centerWidgets: [],
+                rightWidgets: ["launcherButton", "systemTray", "clipboard", "archelonAgents", "notificationButton", "battery", "controlCenterButton"],
                 spacing: 4,
                 innerPadding: 2,
                 barInsetPadding: -1,

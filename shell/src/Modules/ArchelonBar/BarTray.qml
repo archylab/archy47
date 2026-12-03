@@ -15,7 +15,7 @@ Item {
     signal toggleHidden
 
     readonly property bool anyHidden: items.some(it => it.hidden)
-    readonly property int size: Math.round(ui.m.icon * 0.9)
+    readonly property int size: ui.m.icon
 
     implicitWidth: row.implicitWidth
     implicitHeight: ui.m.height
@@ -32,14 +32,16 @@ Item {
                 required property var modelData
                 required property int index
                 visible: !modelData.hidden || face.showHidden
-                width: face.size + 12
+                width: face.ui.m.slot
                 height: face.ui.m.height
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.topMargin: 3
-                    anchors.bottomMargin: 3
-                    radius: face.ui.radius
+                    anchors.topMargin: face.ui.m.inset + 2
+                    anchors.bottomMargin: face.ui.m.inset + 2
+                    anchors.leftMargin: 2
+                    anchors.rightMargin: 2
+                    radius: height / 2
                     color: face.openIndex === slot.index ? Qt.rgba(face.ui.accent.r, face.ui.accent.g, face.ui.accent.b, 0.16)
                          : area.containsMouse ? Qt.rgba(face.ui.text.r, face.ui.text.g, face.ui.text.b, 0.06) : "transparent"
                 }

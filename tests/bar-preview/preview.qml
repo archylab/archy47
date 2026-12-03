@@ -141,9 +141,11 @@ Window {
                     Rectangle {
                         visible: slot.hovered
                         anchors.fill: parent
-                        anchors.topMargin: 3
-                        anchors.bottomMargin: 3
-                        radius: win.ui.radius
+                        anchors.topMargin: win.ui.m.inset + 2
+                        anchors.bottomMargin: win.ui.m.inset + 2
+                        anchors.leftMargin: 2
+                        anchors.rightMargin: 2
+                        radius: height / 2
                         color: Qt.rgba(win.ui.text.r, win.ui.text.g, win.ui.text.b, 0.06)
                     }
                 }
