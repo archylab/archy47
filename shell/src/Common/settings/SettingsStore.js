@@ -797,6 +797,20 @@ function migrateToVersion(obj, targetVersion) {
         settings.configVersion = 47;
     }
 
+    // v48: the desktop mode (tiled or floating windows) beside the Island
+    if (currentVersion < 48 && targetVersion >= 48) {
+        const idOf = w => typeof w === "string" ? w : (w && w.id) || "";
+        for (const bar of Array.isArray(settings.barConfigs) ? settings.barConfigs : []) {
+            if (!bar || typeof bar !== "object" || !Array.isArray(bar.centerWidgets))
+                continue;
+            const all = [].concat(bar.leftWidgets || [], bar.centerWidgets, bar.rightWidgets || []);
+            const at = bar.centerWidgets.findIndex(w => idOf(w) === "archelonIsland");
+            if (at >= 0 && !all.some(w => idOf(w) === "desktopMode"))
+                bar.centerWidgets.splice(at, 0, "desktopMode");
+        }
+        settings.configVersion = 48;
+    }
+
     return settings;
 }
 

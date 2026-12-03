@@ -40,7 +40,7 @@ expect("the spec's extra ids are drawn",
        ["network", "vpn", "bluetooth", "volume", "idleInhibitor", "keyboard_layout_name", "privacyIndicator", "powerMenuButton",
         "systemUpdate", "notepadButton", "colorPicker", "spacer", "separator"].filter(id => !B.supported(id)), []);
 expect("an unknown id has no file", B.widgetFile("island"), "");
-expect("the defaults: numbered workspaces left, the Island in the middle, one row of icons on the right", [defaults.leftWidgets, defaults.centerWidgets], [["workspaceSwitcher"], ["archelonIsland"]]);
+expect("the defaults: numbered workspaces left, the Island in the middle, one row of icons on the right", [defaults.leftWidgets, defaults.centerWidgets], [["workspaceSwitcher"], ["desktopMode", "archelonIsland"]]);
 expect("the defaults, as entries", B.entries(defaults.rightWidgets, "right").slice(0, 2).map(e => [e.id, e.key, e.section]),
        [["launcherButton", "launcherButton#1", "right"], ["systemTray", "systemTray#1", "right"]]);
 expect("objects keep their options; hidden and unknown entries drop out quietly",
