@@ -628,7 +628,7 @@ W=1796077501-binds-call-archelon-shell
 REPO_BINDS=$ARCHELON_ROOT/config/hypr/user/binds.lua REPO_INPUT=$ARCHELON_ROOT/config/hypr/user/input.lua
 BINDS=$CONF/user/binds.lua INPUT=$CONF/user/input.lua
 expect "the repo's binds and gestures call archelon-shell" \
-  "$(cat "$REPO_BINDS" "$REPO_INPUT" | grep -c 'dms ipc\|dms(') $(grep -c 'shell("\|shell(\[\[' "$REPO_BINDS") $(grep -c 'archelon-shell ipc call hypr' "$REPO_INPUT")" "0 17 2"
+  "$(cat "$REPO_BINDS" "$REPO_INPUT" | grep -c 'dms ipc\|dms(') $(grep -c 'shell("\|shell(\[\[' "$REPO_BINDS") $(grep -c 'archelon-shell ipc call hypr' "$REPO_INPUT")" "0 17 0"
 # Before: the helper was dms(...) running `dms ipc call`, two columns wider.
 old_binds() {
   python3 - "$1" <<'PY'
@@ -648,11 +648,11 @@ PY
 }
 reset_conf; rm -f "$CONF/check.sh"
 old_binds "$REPO_BINDS" > "$BINDS"; old_binds "$REPO_INPUT" > "$INPUT"
-expect "old copies call dms" "$(cat "$BINDS" "$INPUT" | grep -c 'dms ipc call') $(grep -c 'dms("\|dms(\[\[' "$BINDS")" "3 17"
+expect "old copies call dms" "$(cat "$BINDS" "$INPUT" | grep -c 'dms ipc call') $(grep -c 'dms("\|dms(\[\[' "$BINDS")" "1 17"
 migrate
 expect "old copies: done, now the same as the repo's" \
   "$MIGRATION_STATUS $(cmp -s "$BINDS" "$REPO_BINDS" && echo same) $(cmp -s "$INPUT" "$REPO_INPUT" && echo same)" "0 same same"
-expect "...both backed up" "$(cat "$HOME"/.config/archelon-backup/*/hypr/user/{binds,input}.lua | grep -c 'dms ipc call')" 3
+expect "...both backed up" "$(cat "$HOME"/.config/archelon-backup/*/hypr/user/{binds,input}.lua | grep -c 'dms ipc call')" 1
 sleep 1; migrate
 expect "second run: no change, no new backup" \
   "$MIGRATION_STATUS $(cmp -s "$BINDS" "$REPO_BINDS" && echo same) $(ls "$HOME/.config/archelon-backup" | wc -l)" "0 same 1"
@@ -680,7 +680,7 @@ printf '#!/bin/sh\necho "$*" >> "%s/check.log"\ngrep -q archelon-shell "%s" && e
 chmod +x "$CONF/check.sh"; rm -f "$TMP/check.log"
 migrate
 expect "Hyprland rejects it: fails, both old files put back" \
-  "$MIGRATION_STATUS $(cat "$BINDS" "$INPUT" | grep -c 'dms ipc call') $(flat < "$TMP/check.log")" "1 3  --reload --reload"
+  "$MIGRATION_STATUS $(cat "$BINDS" "$INPUT" | grep -c 'dms ipc call') $(flat < "$TMP/check.log")" "1 1  --reload --reload"
 printf '#!/bin/sh\necho "$*" >> "%s/check.log"\nexit 0\n' "$TMP" > "$CONF/check.sh"; rm -f "$TMP/check.log"
 migrate
 expect "Hyprland accepts it: checked, then reloaded" \
@@ -847,7 +847,8 @@ old_swipe() {   # the two files as they were before the swipe followed the finge
 if git -C "$ARCHELON_ROOT" cat-file -e 9d9298d 2>/dev/null; then
   reset_conf; old_swipe
   migrate
-  expect "old copies: input.lua now the same as the repo's" "$MIGRATION_STATUS $(cmp -s "$INP" <(hover_focus < "$ARCHELON_ROOT/config/hypr/user/input.lua") && echo same)" "0 same"
+  # (The swipe up/down of that release: Mission Control's own migration changes it later.)
+  expect "old copies: input.lua now the same as the repo's" "$MIGRATION_STATUS $(cmp -s "$INP" <(git -C "$ARCHELON_ROOT" show d295a53:config/hypr/user/input.lua | hover_focus) && echo same)" "0 same"
   expect "old copies: workspaces.lua knows what lies each way, and keeps the desktop" \
     "$(grep -c '^function M.neighbour' "$WSL") $(grep -c 'persistent = true' "$WSL")" "1 1"
   expect "old copies: backed up" "$(ls "$HOME"/.config/archelon-backup/*/hypr/user | flat)" "input.lua workspaces.lua"

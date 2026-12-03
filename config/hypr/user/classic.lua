@@ -630,12 +630,6 @@ local function maximize_rules()
   pcall(hl.window_rule, { name = "classic-tiled-no-maximize", match = { float = false }, suppress_event = "maximize" })
 end
 
--- Notifications replace each other, so pressing again leaves one.
-local function notify(title, body)
-  hl.exec_cmd("notify-send -a Archelon -i preferences-desktop -t 2500 -h string:x-canonical-private-synchronous:archelon-desktop-mode '"
-    .. title .. "' '" .. body .. "'")
-end
-
 -- After any change of mode: rules, windows, bars, the shell.
 local function refresh(windows)
   sync_open_rules()
@@ -656,10 +650,8 @@ function M.set(mode)
       if w.workspace and w.workspace.name == M.MINIMIZED then M.restore(w.address) end
     end
   end
+  -- No notification: the windows themselves, and the bar's desktop mode, show the change.
   refresh(hl.get_windows() or {})
-  notify(on and "Classic desktop" or "Keyboard desktop",
-    on and "Windows float, with titlebars; minimise goes to the Dock. Super + L: tile this workspace. Super + Shift + K: tile them all."
-       or "Windows tile again. Super + L: float this workspace. Super + Shift + K: the Classic desktop.")
 end
 
 function M.toggle() M.set(M.is_classic() and "keyboard" or "classic") end
@@ -675,9 +667,6 @@ function M.toggle_workspace()
   if floating == M.is_classic() then modes[id] = nil else modes[id] = floating and "floating" or "tiling" end
   save_modes(modes)
   refresh(hl.get_workspace_windows and hl.get_workspace_windows(tostring(id)) or {})
-  notify(floating and "Floating workspace" or "Tiled workspace",
-    floating and "Windows here float, with titlebars. Super + L: tile them again."
-             or "Windows here tile. Super + L: float them again.")
 end
 
 -- At every (re)load ------------------------------------------------------------------

@@ -72,11 +72,38 @@ if not pcall(sync) then  -- nothing to ask yet (Hyprland still starting): both w
   for _, side in ipairs(sides) do set(side, "there") end
 end
 
--- Touchpad: 3-finger swipe up opens the workspace overview (same as Super+Tab:
--- see every workspace, drag windows between them, find a window); swipe down closes it.
-hl.gesture({ fingers = 3, direction = "up", action = function()
-  hl.dispatch(hl.dsp.exec_cmd("archelon-shell ipc call hypr openOverview"))
-end })
-hl.gesture({ fingers = 3, direction = "down", action = function()
-  hl.dispatch(hl.dsp.exec_cmd("archelon-shell ipc call hypr closeOverview"))
-end })
+-- Touchpad: 3-finger swipe up opens Mission Control (as Super + Tab), following the fingers:
+-- the windows lift and spread as far as you have swiped, and settle open or back when
+-- you let go. 3 fingers down closes it the same way. The shell reads the swipe from a
+-- small file it watches ($XDG_RUNTIME_DIR/archelon-mission-gesture): "open"/"close" as it
+-- begins, "p <0..1>" as it goes, "end 1" (open) or "end 0" (closed) at the end.
+local MISSION = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/archelon-mission-gesture"
+local MISSION_DISTANCE = 260     -- touchpad units from closed to fully open
+local function mission_say(s)
+  local f = io.open(MISSION, "w")
+  if f then f:write(s, "\n"); f:close() end
+end
+mission_say("idle")   -- there before the shell starts, so its watch sees every change
+local function mission(opening)
+  local dy = 0
+  local function share()
+    local p = math.max(0, math.min(1, dy / MISSION_DISTANCE))
+    return opening and p or 1 - p
+  end
+  return {
+    start = function() dy = 0; mission_say(opening and "open" or "close") end,
+    update = function(e)
+      local d = (e.delta and e.delta.y) or 0
+      dy = dy + (opening and -d or d)
+      mission_say(string.format("p %.4f", share()))
+    end,
+    finish = function(e)
+      -- Past a quarter of the way (or a flick): the way you were going; else back.
+      local went = not e.cancelled and dy > MISSION_DISTANCE * 0.25
+      mission_say("end " .. (((went and opening) or (not went and not opening)) and "1" or "0"))
+      dy = 0
+    end,
+  }
+end
+hl.gesture({ fingers = 3, direction = "up", action = mission(true) })
+hl.gesture({ fingers = 3, direction = "down", action = mission(false) })

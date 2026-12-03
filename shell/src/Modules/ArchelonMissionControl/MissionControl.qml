@@ -11,6 +11,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Widgets
@@ -23,6 +24,45 @@ Scope {
     id: scope
 
     property bool overviewOpen: false
+    // Following three fingers on the touchpad (config/hypr/user/input.lua): while `tracking`
+    // the windows sit `fingers` of the way between where they are and laid out.
+    property bool tracking: false
+    property real fingers: 0
+
+    FileView {
+        id: gesture
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/archelon-mission-gesture"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: gesture.reload()
+        onLoaded: scope.heard(gesture.text().trim())
+    }
+    function heard(s) {
+        if (s === "open") {
+            if (scope.overviewOpen)
+                return;
+            scope.fingers = 0;
+            scope.tracking = true;
+            scope.overviewOpen = true;
+        } else if (s === "close") {
+            if (!scope.overviewOpen)
+                return;
+            scope.fingers = 1;
+            scope.tracking = true;
+        } else if (s.startsWith("p ")) {
+            if (scope.tracking)
+                scope.fingers = Math.max(0, Math.min(1, parseFloat(s.slice(2)) || 0));
+        } else if (s.startsWith("end ")) {
+            if (!scope.tracking)
+                return;
+            scope.tracking = false;
+            if (s === "end 1")
+                scope.settled();
+            else
+                scope.overviewOpen = false;
+        }
+    }
+    signal settled
 
     Binding {
         target: HyprlandService
@@ -58,6 +98,7 @@ Scope {
             property string chosen: ""          // a window picked: focused as everything settles
             property string dragging: ""        // the address of the window being dragged
             property var dropTarget: null       // the workspace card under it: {id, name, kind}
+            property int selected: -1           // the window picked with the keyboard
 
             visible: shown
             color: "transparent"
@@ -77,20 +118,45 @@ Scope {
                 function onOverviewOpenChanged() {
                     if (scope.overviewOpen) {
                         win.chosen = "";
+                        win.selected = -1;
                         win.shown = true;
-                        win.progress = 1;
+                        // Let the fresh window list land first, so nothing jumps mid-flight;
+                        // under the fingers, they set the pace instead.
+                        if (!scope.tracking)
+                            settle.restart();
                         Qt.callLater(() => keys.forceActiveFocus());
                     } else {
+                        settle.stop();
                         if (win.chosen !== "")
                             HyprlandService.focusWindow(win.chosen);
+                        if (win.progress === 0)
+                            win.shown = false;   // swiped all the way back already
                         win.progress = 0;
                     }
                 }
             }
+            Connections {
+                target: scope
+                function onFingersChanged() {
+                    if (scope.tracking)
+                        win.progress = scope.fingers;
+                }
+                function onSettled() {
+                    win.progress = 1;
+                }
+            }
+            Timer {
+                id: settle
+                interval: 90
+                onTriggered: win.progress = 1
+            }
+            // Straight under the fingers; on its own, a soft glide (the shorter for having
+            // less of the way to go after a swipe).
             Behavior on progress {
+                enabled: !scope.tracking
                 NumberAnimation {
-                    duration: win.reduceMotion ? 0 : (scope.overviewOpen ? 420 : 320)
-                    easing.type: scope.overviewOpen ? Easing.OutExpo : Easing.InOutCubic
+                    duration: win.reduceMotion ? 0 : (scope.overviewOpen ? 460 : 340)
+                    easing.type: scope.overviewOpen ? Easing.OutQuint : Easing.OutCubic
                 }
             }
             onProgressChanged: if (progress === 0 && !scope.overviewOpen) win.shown = false
@@ -105,10 +171,13 @@ Scope {
             readonly property real originY: monitorIpc?.y ?? 0
 
             function windowsOf(id) {
+                // Which workspace a window is on comes from Hyprland's events (always current);
+                // its place and size from the last `hyprctl clients`, refreshed on opening.
                 return (Hyprland.toplevels?.values ?? []).filter(t => {
                     const o = t.lastIpcObject;
-                    return o && o.workspace && o.workspace.id === id && o.mapped !== false && o.hidden !== true && o.at && o.size;
-                });
+                    const wsId = t.workspace?.id ?? o?.workspace?.id;
+                    return o && wsId === id && o.mapped !== false && o.hidden !== true && o.at && o.size;
+                }).sort((a, b) => (a.address > b.address ? 1 : -1));
             }
             function rectOf(t) {
                 const o = t.lastIpcObject;
@@ -128,7 +197,7 @@ Scope {
                 y: win.stripH + 36,
                 w: win.width - 128,
                 h: win.height - win.stripH - 36 - 72
-            }, 28)
+            }, 36, 0.78)
 
             // ---- the backdrop: your wallpaper, blurred and dimmed ---------------------
             readonly property string wallpaper: SessionData.getMonitorWallpaper(win.screen?.name ?? "") || SessionData.wallpaperPath || ""
@@ -213,10 +282,19 @@ Scope {
                         }
                         // Its windows, small, where they are on it.
                         Repeater {
+                            id: mini
                             model: card.kind === "workspace" && win.shown ? win.windowsOf(card.wsId) : []
+                            // The same tidy layout as the big one, in small.
+                            readonly property var slots: MC.layout((model || []).map(t => win.rectOf(t)), {
+                                x: win.width * 0.07,
+                                y: win.height * 0.09,
+                                w: win.width * 0.86,
+                                h: win.height * 0.82
+                            }, 70, 0.78)
                             ScreencopyView {
                                 required property var modelData
-                                readonly property var r: win.rectOf(modelData)
+                                required property int index
+                                readonly property var r: mini.slots[index] ?? win.rectOf(modelData)
                                 readonly property real k: frame.width / win.width
                                 x: r.x * k
                                 y: r.y * k
@@ -365,7 +443,7 @@ Scope {
                         color: "transparent"
                         border.width: 3
                         border.color: Theme.primary
-                        opacity: (mouse.containsMouse && !tile.held && win.progress === 1) ? 1 : 0
+                        opacity: ((mouse.containsMouse || win.selected === tile.index) && !tile.held && win.progress === 1) ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 120 } }
                     }
                     // The window's title, under it, on hover.
@@ -377,7 +455,7 @@ Scope {
                         height: 26
                         radius: 13
                         color: Qt.rgba(0, 0, 0, 0.55)
-                        opacity: mouse.containsMouse && !tile.held && win.progress === 1 ? 1 : 0
+                        opacity: (mouse.containsMouse || win.selected === tile.index) && !tile.held && win.progress === 1 ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 120 } }
                         Text {
                             id: title
@@ -444,8 +522,30 @@ Scope {
                 id: keys
                 anchors.fill: parent
                 focus: scope.overviewOpen
-                Keys.onEscapePressed: win.close("")
-                Keys.onReturnPressed: win.close("")
+                // Arrows pick a window (the nearest that way), Enter or Space goes to it,
+                // Tab steps through them, 1..9 go to that workspace, Esc puts it all back.
+                Keys.onPressed: event => {
+                    const n = win.windows.length;
+                    if (event.key === Qt.Key_Escape) {
+                        win.close("");
+                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                        win.close(win.selected >= 0 && win.selected < n ? (win.windows[win.selected].address ?? "") : "");
+                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                        if (n > 0)
+                            win.selected = ((win.selected < 0 ? -1 : win.selected) + (event.key === Qt.Key_Backtab ? n - 1 : 1)) % n;
+                    } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                        win.selected = MC.nearest(win.slots, win.selected, event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Up ? "up" : "down");
+                    } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+                        const id = win.workspaces[event.key - Qt.Key_1];
+                        if (id !== undefined) {
+                            HyprlandService.focusWorkspace(id);
+                            win.close("");
+                        }
+                    } else {
+                        return;
+                    }
+                    event.accepted = true;
+                }
             }
         }
     }

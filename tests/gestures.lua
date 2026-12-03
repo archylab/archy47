@@ -1,6 +1,15 @@
 -- The 3-finger swipe in config/hypr/user/input.lua, run against a stand-in for
 -- Hyprland's hl API. Run: lua tests/gestures.lua (from the repo root)
 local state = { special = nil, grouped = false, ws = 2, open = { 1, 2, 3 } }
+-- Mission Control's swipe is written to a file under XDG_RUNTIME_DIR: a scratch one here,
+-- never the session's (the running shell watches that).
+local tmp = os.tmpname(); os.remove(tmp); os.execute("mkdir -p " .. tmp)
+local real_getenv = os.getenv
+os.getenv = function(k) if k == "XDG_RUNTIME_DIR" then return tmp end return real_getenv(k) end
+local function said()
+  local f = io.open(tmp .. "/archelon-mission-gesture"); if not f then return nil end
+  local t = f:read("*a"):gsub("%s+$", ""); f:close(); return t
+end
 package.path = "config/hypr/?.lua;" .. package.path
 local dispatched, gestures, handlers = {}, {}, {}
 
@@ -124,18 +133,25 @@ state.ws = 2
 expect("back on 2: both ways follow the fingers again", kind("left") .. "; " .. kind("right"),
        "follows the fingers, next; follows the fingers, previous")
 
-print("== 3-finger swipe up/down")
-local function vertical(g)
-  dispatched = {}
-  g.action()
-  local d = dispatched[1]
-  return d and d.name == "exec_cmd" and d.arg or "nothing"
+print("== 3 fingers up/down: Mission Control, under the fingers")
+expect("before any swipe the file is there, saying nothing", said(), "idle")
+local function swipe(g, ys, cancelled)
+  local log = {}
+  g.action.start({})
+  log[#log + 1] = said()
+  for _, y in ipairs(ys) do g.action.update({ delta = { x = 0, y = y } }); log[#log + 1] = said() end
+  g.action.finish({ cancelled = cancelled })
+  log[#log + 1] = said()
+  return table.concat(log, " | ")
 end
-state.special = nil
-expect("desktop, up: overview", vertical(up), "archelon-shell ipc call hypr openOverview")
-expect("desktop, down: close overview", vertical(down), "archelon-shell ipc call hypr closeOverview")
-state.special = "special:magic"
-expect("scratchpad open, up: overview as usual", vertical(up), "archelon-shell ipc call hypr openOverview")
+expect("up a little, then more: opens, following, and stays open", swipe(up, { -65, -65 }),
+       "open | p 0.2500 | p 0.5000 | end 1")
+expect("up only a little: back closed", swipe(up, { -30 }), "open | p 0.1154 | end 0")
+expect("up past the end: no further than open", swipe(up, { -400 }), "open | p 1.0000 | end 1")
+expect("down far enough: closes, following", swipe(down, { 130 }), "close | p 0.5000 | end 0")
+expect("down only a little: stays open", swipe(down, { 20 }), "close | p 0.9231 | end 1")
+expect("a cancelled swipe up: closed", swipe(up, { -200 }, true), "open | p 0.7692 | end 0")
+os.execute("rm -rf " .. tmp)
 
 print()
 if fails > 0 then print(fails .. " of " .. count .. " failed"); os.exit(1) end
