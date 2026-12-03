@@ -4,12 +4,14 @@
 // Lay `wins` ([{x, y, w, h}] in screen coordinates) out in rows inside `area` ({x, y, w, h}),
 // each kept to its own shape, none larger than it really is, `gap` apart. Windows keep
 // their order on screen: left to right, top to bottom. Returns one {x, y, w, h} per window,
-// in the order given.
-function layout(wins, area, gap) {
+// in the order given. `most`: the largest a window may be drawn, as a share of its real
+// size (below 1, so a screen of tiled windows visibly spreads out instead of staying put).
+function layout(wins, area, gap, most) {
     const n = wins.length;
     if (n === 0 || area.w <= 0 || area.h <= 0)
         return [];
     gap = gap === undefined ? 24 : gap;
+    most = most === undefined ? 1 : most;
     // Reading order: by row band, then left to right.
     const order = wins.map((w, i) => i).sort((a, b) => {
         const A = wins[a], B = wins[b];
@@ -30,7 +32,7 @@ function layout(wins, area, gap) {
         }
         // At scale 1 each row is its windows' widths; the tallest in a row sets its height.
         // Pick the scale that fits every row across and all of them down.
-        let i = 0, s = 1;
+        let i = 0, s = most;
         const rowsOf = [];
         let totalH = 0;
         for (const k of per) {
@@ -65,6 +67,33 @@ function layout(wins, area, gap) {
         y += row.height * s + gap;
     }
     return out;
+}
+
+// From slot `from` (-1: none yet), the nearest slot that lies `dir` ("left", "right",
+// "up", "down") of it; none that way: stays. With none picked, the first.
+function nearest(slots, from, dir) {
+    if (!slots.length)
+        return -1;
+    if (from < 0 || from >= slots.length)
+        return 0;
+    const c = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    const a = c(slots[from]);
+    let best = from, bestD = Infinity;
+    slots.forEach((r, i) => {
+        if (i === from)
+            return;
+        const b = c(r), dx = b.x - a.x, dy = b.y - a.y;
+        const ok = dir === "left" ? dx < -1 : dir === "right" ? dx > 1 : dir === "up" ? dy < -1 : dy > 1;
+        if (!ok)
+            return;
+        // Along the way counts once, across it twice: stay in the row or column.
+        const d = dir === "left" || dir === "right" ? Math.abs(dx) + 2 * Math.abs(dy) : Math.abs(dy) + 2 * Math.abs(dx);
+        if (d < bestD) {
+            bestD = d;
+            best = i;
+        }
+    });
+    return best;
 }
 
 // Between two rectangles, `t` of the way (0 → a, 1 → b).

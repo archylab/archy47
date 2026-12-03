@@ -2,7 +2,7 @@
 // Run: node tests/missioncontrol.mjs (from the repo root)
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../shell/src/Modules/ArchelonMissionControl/mc.js", import.meta.url), "utf8").replace(".pragma library", "");
-const mc = new Function(src + "; return { layout, mix, newWorkspaceId };")();
+const mc = new Function(src + "; return { layout, mix, newWorkspaceId, nearest };")();
 let fails = 0, count = 0;
 function expect(label, got, want) {
   count++;
@@ -38,6 +38,17 @@ let any = false;
 for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) if (overlap(laid[i], laid[j])) any = true;
 expect("none overlap", any, false);
 expect("in more than one row", new Set(laid.map(r => Math.round(r.y))).size > 1, true);
+
+console.log("== a screen of tiled windows spreads out");
+const tiled = mc.layout([{ x: 0, y: 0, w: 1600, h: 1000 }], { x: 0, y: 0, w: 1600, h: 1000 }, 24, 0.8);
+expect("a window that filled the screen is drawn at most 80% of its size", [tiled[0].w, tiled[0].h], [1280, 800]);
+
+console.log("== keyboard: the nearest window that way");
+const grid = [{ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: 0, w: 10, h: 10 }, { x: 0, y: 20, w: 10, h: 10 }, { x: 20, y: 20, w: 10, h: 10 }];
+expect("nothing picked yet: the first", mc.nearest(grid, -1, "right"), 0);
+expect("right of the first: the second", mc.nearest(grid, 0, "right"), 1);
+expect("down from the second: the fourth", mc.nearest(grid, 1, "down"), 3);
+expect("left of the first: stays", mc.nearest(grid, 0, "left"), 0);
 
 console.log("== helpers");
 expect("half way between two rectangles", mc.mix({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 20, w: 30, h: 50 }, 0.5), { x: 5, y: 10, w: 20, h: 30 });

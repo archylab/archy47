@@ -183,7 +183,9 @@ expect("apps that draw their own titlebars show minimise and maximise", layout_o
 built = false
 for _, c in ipairs(execs) do if c == "archelon-titlebars ensure" then built = true end end
 expect("something floats: the titlebars get built", built, true)
-for _, c in ipairs(execs) do if c:find("notify%-send") then expect("a notification that replaces the last", c:find("x-canonical-private-synchronous", 1, true) ~= nil, true) break end end
+local notified = false
+for _, c in ipairs(execs) do if c:find("notify%-send") then notified = true end end
+expect("no notification (nor anything in the Island): the windows show the change", notified, false)
 
 print("== a window that had the whole screen: the opening size, in the middle")
 active_ws = { id = 2, name = "2" }
