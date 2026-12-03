@@ -11,7 +11,7 @@ local function dsp(name) return function(arg) return { name = name, arg = arg } 
 hl = {
   dispatch = function(d) dispatched[#dispatched + 1] = d end,
   on = function(event, fn) handlers[event] = fn end,
-  animation = function(a) if a.leaf == "workspaces" then slide = a.style end end,
+  animation = function(a) if a.leaf == "workspaces" then slide = a.enabled == false and "off" or a.style end end,
   get_active_monitor = function() return { name = state.mon } end,
   get_active_workspace = function()
     if state.ws == "desktop" then return { name = "desktop" } end
@@ -73,6 +73,17 @@ print("== more than one monitor")
 setup({ { 1, "eDP-1" }, { 2, "HDMI-A-1" }, { 5, "eDP-1" } }, 1, "eDP-1")
 ws.go(2); expect("Super+2 counts this monitor's workspaces only", last(), "focus 5")
 ws.go(3); expect("a new one gets a number no monitor uses yet", last(), "focus 6")
+
+print("== going straight there: no slide")
+setup({ { 1 }, { 2 } }, 1); slide = nil
+ws.go(2); expect("Super+2 from 1: the slide is off for this one", slide, "off")
+expect("  and it goes there", last(), "focus 2")
+setup({ { 1 }, { 2 } }, 2); slide = nil
+ws.go(2); expect("Super+2 on 2 already: the slide is left alone", slide, nil)
+setup({ { 1 }, { 2 } }, 1); slide = nil
+handlers["workspace.active"](); expect("the next switch brings the slide back", slide, "slidefade 18%")
+setup({ { 1 } }, 1); slide = nil
+ws.toggle_desktop(); expect("Home: no slide either", slide, "off")
 
 print("== Super + Left/Right")
 setup({ { 2 }, { 6 } }, "desktop")

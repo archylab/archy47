@@ -56,7 +56,19 @@ function M.nth(n)
   return ids[n] or M.new_id()
 end
 
-function M.go(n) hl.dispatch(hl.dsp.focus({ workspace = M.nth(n) })) end
+-- Going straight to a workspace (Super + N, a click on the bar, Home) is instant: no
+-- slide. The slide comes back with the next switch (M.slide, on workspace.active), so
+-- stepping along the row and the swipe still glide.
+function M.jump(target)
+  local cur = hl.get_active_workspace()
+  local here = cur and ((target == M.SELECTOR and M.is_desktop(cur)) or (cur.id ~= nil and cur.id == target))
+  if not here and hl.animation then
+    hl.animation({ leaf = "workspaces", enabled = false })
+  end
+  hl.dispatch(hl.dsp.focus({ workspace = target }))
+end
+
+function M.go(n) M.jump(M.nth(n)) end
 function M.send(n) hl.dispatch(hl.dsp.window.move({ workspace = M.nth(n) })) end
 
 -- The workspace `delta` steps along the row from the current one, or nil at an end.
@@ -115,9 +127,10 @@ end
 -- Desktop, or back to the workspace you were on.
 function M.toggle_desktop()
   if M.is_desktop(hl.get_active_workspace()) then
+    if hl.animation then hl.animation({ leaf = "workspaces", enabled = false }) end
     hl.dispatch(hl.dsp.focus({ workspace = "previous" }))
   else
-    hl.dispatch(hl.dsp.focus({ workspace = M.SELECTOR }))
+    M.jump(M.SELECTOR)
   end
 end
 

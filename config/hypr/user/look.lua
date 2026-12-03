@@ -42,7 +42,8 @@ hl.curve("soft", { type = "spring", mass = 1, stiffness = 200, damping = 26 })
 hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
 hl.animation({ leaf = "border", enabled = true, speed = 6, bezier = "easeOutQuint" })
 hl.animation({ leaf = "windows", enabled = true, speed = 4.5, spring = "soft" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.2, spring = "soft", style = "popin 94%" })
+-- A new window is just there, and the others make room at once: no pop-in, no re-flow.
+hl.animation({ leaf = "windowsIn", enabled = false })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "easeOutQuint", style = "popin 94%" })
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.6, bezier = "easeOutExpo" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 2, bezier = "quick" })
@@ -53,8 +54,8 @@ hl.animation({ leaf = "layers", enabled = true, speed = 3.6, bezier = "easeOutEx
 hl.curve("glide", { type = "bezier", points = { {0.05, 0.9}, {0.1, 1} } })
 hl.curve("snap", { type = "spring", mass = 1, stiffness = 320, damping = 30 })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "glide", style = "slidefade 18%" })
--- Tiles re-flowing (open, close, swap, resize) spring a little quicker than windows appear.
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.6, spring = "snap" })
+-- Tiles re-flowing (open, close, swap, resize): instantly, in their new places.
+hl.animation({ leaf = "windowsMove", enabled = false })
 -- Focus dimming eases instead of popping.
 hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "easeOutExpo" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.4, bezier = "easeOutExpo", style = "slidefadevert 6%" })
