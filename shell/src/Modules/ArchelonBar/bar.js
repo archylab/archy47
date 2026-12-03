@@ -11,6 +11,7 @@ var WIDGETS = {
     focusedWindow: "WindowTitle",
     clock: "Clock",
     archelonIsland: "Island",
+    desktopMode: "DesktopMode",
     weather: "Weather",
     music: "Media",
     systemTray: "Tray",

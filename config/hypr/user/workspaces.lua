@@ -5,7 +5,14 @@
 -- mouse side buttons and the 3-finger swipe all step along the row:
 --   desktop, 1, 2, 3, ...   (only workspaces that exist; no wrapping at either end)
 -- Super + D or the Home button in the bar (left of the workspaces) goes to the desktop,
--- and back again. An app opened on the desktop gets a new workspace of its own.
+-- and back again. You start on the desktop when you log in.
+--
+-- Each app gets a workspace of its own: an app opened on the desktop, or one opened
+-- beside other apps' windows on a tiled workspace, moves to a new workspace at the end
+-- of the row, and you follow it. A second window of an app that is already open (a
+-- new terminal, a browser window) opens where you are, beside the others; so do dialogs
+-- and anything that floats. Set OWN_WORKSPACE = false (user/local.lua:
+-- require("user.workspaces").OWN_WORKSPACE = false) to keep new apps where you are.
 --
 -- The row has no gaps: Super + 1..9 go to the 1st..9th workspace that exists (the bar's
 -- 1st..9th pill), whatever Hyprland numbers them, and past the last one to a new
@@ -14,6 +21,7 @@
 local M = {}
 
 M.NAME = "desktop"
+M.OWN_WORKSPACE = true
 M.SELECTOR = "name:desktop"
 
 function M.is_desktop(ws)
@@ -116,14 +124,54 @@ end
 -- The desktop is always there, so a swipe from the first workspace can drag it in.
 if hl.workspace_rule then hl.workspace_rule({ workspace = M.SELECTOR, persistent = true }) end
 
--- Keep the desktop clear: an app opened there moves to a new workspace, and you follow.
+-- Keep the desktop clear, and give each app a workspace of its own; you follow it.
+local function class_of(w)
+  return (w.class ~= nil and w.class ~= "" and w.class) or w.initial_class or ""
+end
+
+-- Is `w` the first window of its app? (Another window with its class or its process.)
+local function first_of_app(w)
+  local class = class_of(w)
+  for _, o in ipairs(hl.get_windows and hl.get_windows() or {}) do
+    if o.address ~= w.address and o.mapped ~= false then
+      if (class ~= "" and class_of(o) == class) or (w.pid and w.pid > 0 and o.pid == w.pid) then return false end
+    end
+  end
+  return true
+end
+
+-- Does the workspace already show another app's tiled window?
+local function others_tiled(w)
+  local id = w.workspace and w.workspace.id
+  for _, o in ipairs(hl.get_windows and hl.get_windows() or {}) do
+    if o.address ~= w.address and not o.floating and o.workspace and o.workspace.id == id
+        and not (o.workspace.special) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Where a new window should go instead of where it opened: a new workspace, or nil.
+function M.new_home(w)
+  if not w or not w.workspace or w.workspace.special then return nil end
+  local class = class_of(w)
+  -- The shell's own windows (Settings, its dialogs) float over Home instead.
+  if class == "org.quickshell" or class == "archelon.shell" or class:match("^archelon") then return nil end
+  if M.is_desktop(w.workspace) then return M.new_id() end
+  if not M.OWN_WORKSPACE or w.floating then return nil end
+  if (w.workspace.id or 0) < 1 or not first_of_app(w) or not others_tiled(w) then return nil end
+  return M.new_id()
+end
+
 if hl.on then
   hl.on("window.open", function(w)
-    if not w or not M.is_desktop(w.workspace) then return end
-    -- The shell's own windows (Settings, its dialogs) float over Home instead.
-    local class = (w.class ~= "" and w.class) or w.initial_class or ""
-    if class == "org.quickshell" or class == "archelon.shell" then return end
-    hl.dispatch(hl.dsp.window.move({ workspace = M.new_id(), window = "address:" .. w.address }))
+    local id = M.new_home(w)
+    if id then hl.dispatch(hl.dsp.window.move({ workspace = id, window = "address:" .. w.address })) end
+  end)
+  -- Logging in: the desktop first; the first app you open gets workspace 1.
+  hl.on("hyprland.start", function()
+    hl.dispatch(hl.dsp.focus({ workspace = M.SELECTOR }))
   end)
 end
 

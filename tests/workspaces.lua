@@ -25,6 +25,7 @@ hl = {
     end
     return list
   end,
+  get_windows = function() return state.windows or {} end,
   dsp = { focus = dsp("focus"), window = { move = dsp("move") } },
 }
 
@@ -102,7 +103,32 @@ handlers["window.open"]({ address = "0xabc", workspace = { name = "desktop" } })
 expect("an app opened on Home moves to a new workspace at the end", last(), "move 4")
 dispatched = {}
 handlers["window.open"]({ address = "0xdef", workspace = { id = 1, name = "1" } })
-expect("an app opened on a workspace stays there", last(), "nothing")
+expect("an app opened on an empty workspace stays there", last(), "nothing")
+
+print("== each app on a workspace of its own")
+local term = { address = "0x1", class = "com.mitchellh.ghostty", pid = 10, workspace = { id = 1, name = "1" } }
+local function opened(w) state.windows[#state.windows + 1] = w; dispatched = {}; handlers["window.open"](w); return last() end
+setup({ { 1 } }, 1); state.windows = { term }
+expect("a new app beside another app's window: a new workspace at the end", opened({ address = "0x2", class = "firefox", pid = 20, workspace = { id = 1, name = "1" } }), "move 2")
+setup({ { 1 } }, 1); state.windows = { term }
+expect("a second window of an app already open: stays beside it", opened({ address = "0x3", class = "com.mitchellh.ghostty", pid = 11, workspace = { id = 1, name = "1" } }), "nothing")
+setup({ { 1 } }, 1); state.windows = { term }
+expect("a window of the same process (a dialog with another class): stays", opened({ address = "0x4", class = "portal", pid = 10, workspace = { id = 1, name = "1" } }), "nothing")
+setup({ { 1 } }, 1); state.windows = { term }
+expect("anything that floats: stays", opened({ address = "0x5", class = "pavucontrol", pid = 30, floating = true, workspace = { id = 1, name = "1" } }), "nothing")
+setup({ { 1 } }, 1); state.windows = { { address = "0x6", class = "mpv", pid = 40, floating = true, workspace = { id = 1, name = "1" } } }
+expect("beside only floating windows: stays", opened({ address = "0x7", class = "firefox", pid = 20, workspace = { id = 1, name = "1" } }), "nothing")
+setup({ { 1 } }, 1); state.windows = { term }; ws.OWN_WORKSPACE = false
+expect("turned off: a new app stays where you are", opened({ address = "0x8", class = "firefox", pid = 20, workspace = { id = 1, name = "1" } }), "nothing")
+ws.OWN_WORKSPACE = true
+setup({ { 1 } }, "desktop"); state.windows = { term }
+expect("from Home, even an app already open elsewhere gets a new workspace", opened({ address = "0x9", class = "com.mitchellh.ghostty", pid = 12, workspace = { name = "desktop" } }), "move 2")
+setup({ { 1 } }, "desktop"); state.windows = {}
+expect("the shell's own windows stay over Home", opened({ address = "0xa", class = "org.quickshell", pid = 50, workspace = { name = "desktop" } }), "nothing")
+
+print("== logging in")
+setup({}, 1); handlers["hyprland.start"]()
+expect("you start on Home", last(), "focus name:desktop")
 
 print("== the slide leaving Home")
 setup({ { 1 }, { 3 } }, "desktop")

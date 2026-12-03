@@ -257,6 +257,13 @@ Singleton {
             "section": "center"
         },
         {
+            "id": "desktopMode",
+            "text": I18n.tr("Desktop mode", "bar widget name, windows tiled or floating"),
+            "description": I18n.tr("Windows tiled or floating (Classic): click for every workspace, right click for this one"),
+            "icon": "grid_view",
+            "section": "center"
+        },
+        {
             "id": "archelonAgents",
             "text": I18n.tr("Agents", "bar widget name, AI agent plan limits"),
             "description": I18n.tr("AI agent plan limits with reset timers, and the agent console"),

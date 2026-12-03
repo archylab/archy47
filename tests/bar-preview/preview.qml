@@ -115,6 +115,7 @@ Window {
                 id: loader
                 sourceComponent: slot.modelData.id === "archelonIsland" ? island
                                : slot.modelData.id === "workspaceSwitcher" ? workspaces
+                               : slot.modelData.id === "desktopMode" ? mode
                                : slot.modelData.id === "systemTray" ? tray
                                : slot.modelData.id === "spacer" ? spacer
                                : slot.modelData.id === "separator" ? separator
@@ -166,6 +167,15 @@ Window {
                     pingApp: "Signal"
                     pingText: "Sam: are we still on for lunch tomorrow?"
                     hovered: win.state.hover === "archelonIsland"
+                }
+            }
+            Component {
+                id: mode
+                ModeFace {
+                    ui: win.ui
+                    floating: !!win.state.classic
+                    reduceMotion: true
+                    hovered: win.state.hover === "desktopMode"
                 }
             }
             Component {
@@ -227,7 +237,7 @@ Window {
             mode = "dark";
             state = { open: "controlCenterButton", labels: true, cpu: "87%", cpuHot: true, dnd: true, urgent: true, trayOpen: true };
         }],
-        ["home-and-hidden-tray", () => { state = { home: true, trayHidden: true }; }],
+        ["home-and-hidden-tray", () => { state = { home: true, trayHidden: true, classic: true }; }],
         ["everything", () => {
             state = { labels: true };
             config = withRight(["systemTray", "privacyIndicator", "keyboard_layout_name", "capsLockIndicator", "network_speed_monitor",
