@@ -579,6 +579,9 @@ ${sections.join("\n")}
 
 -- Hand-written or migrated hyprland.lua often lacks this; tweened island lifts misplace the drag pointer.
 hl.layer_rule({ match = { namespace = "^dms:dankisland$" }, no_anim = true })
+
+-- Desktop widgets are frosted glass: blur what's behind their cards (not the clear parts).
+hl.layer_rule({ match = { namespace = "^dms:desktop-widget:.*$" }, blur = true, ignore_alpha = 0.3 })
 `;
 
         if (layoutXrayEnabled) {

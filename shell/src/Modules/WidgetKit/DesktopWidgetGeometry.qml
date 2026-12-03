@@ -168,9 +168,46 @@ QtObject {
         }
         if (hasSavedPosition)
             return;
-        const finalX = Math.max(0, Math.min(screenWidth / 2 - widgetWidth / 2, screenWidth - widgetWidth));
-        const finalY = Math.max(0, Math.min(screenHeight / 2 - widgetHeight / 2, screenHeight - widgetHeight));
-        savePosition(finalX, finalY);
+        const spot = lockScreen ? Qt.point(screenWidth / 2 - widgetWidth / 2, screenHeight / 2 - widgetHeight / 2) : freeSpot(widgetWidth, widgetHeight);
+        savePosition(Math.max(0, Math.min(spot.x, screenWidth - widgetWidth)), Math.max(0, Math.min(spot.y, screenHeight - widgetHeight)));
+    }
+
+    // Where the other desktop widgets on this screen are, in pixels.
+    function placedRects() {
+        const rects = [];
+        for (const inst of SettingsData.desktopWidgetInstances || []) {
+            if (!inst || inst.id === instanceId || inst.enabled === false)
+                continue;
+            const key = inst.config?.syncPositionAcrossScreens ? "_synced" : screenKey;
+            const pos = SessionData.desktopWidgetInstancePositions[inst.id]?.[key];
+            if (!pos || pos.x === undefined)
+                continue;
+            const synced = key === "_synced";
+            const w = pos.width ?? 280, h = pos.height ?? 180;
+            rects.push({
+                x: anchoredPosition(pos.anchorX, synced ? pos.x * screenWidth : pos.x, screenWidth, w),
+                y: anchoredPosition(pos.anchorY, synced ? pos.y * screenHeight : pos.y, screenHeight, h),
+                w: w,
+                h: h
+            });
+        }
+        return rects;
+    }
+
+    // A new widget's place: the first free spot in a column down the right of the screen,
+    // below the bar; when a column is full, the next one to its left. Never on top of
+    // another widget while there's room.
+    function freeSpot(w, h) {
+        const margin = 32, top = 64, gap = 16;
+        const rects = placedRects();
+        const clear = (x, y) => rects.every(r => x + w + gap <= r.x || r.x + r.w + gap <= x || y + h + gap <= r.y || r.y + r.h + gap <= y);
+        for (let x = screenWidth - margin - w; x >= margin; x -= w + gap) {
+            for (let y = top; y + h <= screenHeight - margin; y += 8) {
+                if (clear(x, y))
+                    return Qt.point(x, y);
+            }
+        }
+        return Qt.point(screenWidth - margin - w, top);
     }
 
     function dragMoveTo(startX, startY, dx, dy) {

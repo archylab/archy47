@@ -1,6 +1,7 @@
-// Archelon: the card every Archelon desktop widget sits on. Frosted glass on the shell's
-// surface colour, the shell's corner radius, a faint light hairline with a brighter top
-// edge (light catching the glass), and a small, quiet caption instead of a header bar.
+// Archelon: the card every Archelon desktop widget sits on. Frosted glass (the compositor
+// blurs what's behind it: HyprlandService's desktop-widget layer rule) on the shell's
+// surface colour, softly rounded corners, a faint light hairline with a brighter top edge
+// (light catching the glass), and a small, quiet caption instead of a header bar.
 import QtQuick
 import qs.Common
 import qs.DCommon.Widgets
@@ -20,10 +21,11 @@ Rectangle {
     default property alias content: body.data
 
     anchors.fill: parent
-    radius: Theme.cornerRadius
-    color: Theme.withAlpha(Theme.hostSurface, transparency)
+    // Rounder than windows: cards are small, and sit on the wallpaper.
+    radius: Math.max(16, Theme.windowRadius + 8)
+    color: Theme.withAlpha(Theme.hostSurface, transparency * 0.85)
     border.width: 1
-    border.color: Theme.withAlpha(Theme.surfaceText, 0.08)
+    border.color: Theme.withAlpha(Theme.surfaceText, 0.10)
     clip: true
 
     // Top-edge highlight: a hairline that fades out towards the sides.
@@ -36,7 +38,7 @@ Rectangle {
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 0.5; color: Theme.withAlpha(Theme.surfaceText, 0.10) }
+            GradientStop { position: 0.5; color: Theme.withAlpha(Theme.surfaceText, 0.18) }
             GradientStop { position: 1.0; color: "transparent" }
         }
     }

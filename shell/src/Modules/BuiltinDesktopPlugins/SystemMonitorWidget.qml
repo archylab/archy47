@@ -244,9 +244,11 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.cornerRadius
+        // As ArchelonCard: softly rounded glass with a faint rim.
+        radius: Math.max(16, Theme.windowRadius + 8)
         color: root.bgColor
-        border.width: 0
+        border.width: 1
+        border.color: Theme.withAlpha(Theme.surfaceText, 0.10)
 
         ColumnLayout {
             anchors.fill: parent
@@ -331,7 +333,7 @@ Item {
                             return cols - remainder + 1;
                         }
                         Layout.minimumHeight: 60
-                        radius: Theme.cornerRadius - 2
+                        radius: Math.max(10, Theme.windowRadius)
                         color: root.tileBg
                         border.width: 0
                         clip: true
