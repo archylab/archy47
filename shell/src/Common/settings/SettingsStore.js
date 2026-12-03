@@ -777,6 +777,13 @@ function migrateToVersion(obj, targetVersion) {
         settings.configVersion = 45;
     }
 
+    // v46: windows get softly rounded corners (10 px, was Archelon's 2)
+    if (currentVersion < 46 && targetVersion >= 46) {
+        if (settings.hyprlandLayoutRadiusOverride === undefined || settings.hyprlandLayoutRadiusOverride === 2)
+            settings.hyprlandLayoutRadiusOverride = 10;
+        settings.configVersion = 46;
+    }
+
     return settings;
 }
 

@@ -24,7 +24,7 @@ Singleton {
     id: root
     readonly property var log: Log.scoped("SettingsData")
 
-    readonly property int settingsConfigVersion: 45
+    readonly property int settingsConfigVersion: 46
 
     enum Position {
         Top,

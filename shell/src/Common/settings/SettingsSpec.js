@@ -1815,7 +1815,7 @@ var ARCHELON_DEFAULTS = {
     animationDuration: 140,
     controlCenterTileColorMode: "primary",
     buttonColorMode: "primary",
-    hyprlandLayoutRadiusOverride: 2,
+    hyprlandLayoutRadiusOverride: 10,   // windows: soft, smooth corners (rounding_power 2.4)
     hyprlandLayoutBorderSize: 1,
     hyprlandLayoutGapsOverride: 4,
     hyprlandLayoutGapsOutOverride: 8
