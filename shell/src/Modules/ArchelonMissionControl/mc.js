@@ -109,3 +109,39 @@ function newWorkspaceId(ids) {
             top = id;
     return top + 1;
 }
+
+// One line from the 3-finger swipe (config/hypr/user/input.lua writes it to a file the shell
+// watches). The shell reads that file after the fact, so a fast swipe overwrites lines it
+// never sees: every line stands on its own.
+//   "open 0.25" / "close 0.75"  a swipe up / down is under way, this far open (0..1)
+//   "done open 1"               a swipe up ended: 1 = it went (open), 0 = it fell back
+//   "done close 1"              a swipe down ended: 1 = it went (closed), 0 = it fell back
+// `st`: {open, tracking, fingers}. Returns the next one, with `settle: true` when the
+// windows should glide the rest of the way open on their own.
+function hear(st, line) {
+    const w = String(line || "").trim().split(/\s+/);
+    const s = { open: st.open, tracking: st.tracking, fingers: st.fingers, settle: false };
+    if ((w[0] === "open" || w[0] === "close") && w.length === 2) {
+        if (!s.tracking) {
+            // Already the way this swipe goes: nothing to follow.
+            if (w[0] === "open" ? s.open : !s.open)
+                return s;
+            s.tracking = true;
+            s.open = true;
+        }
+        s.fingers = Math.max(0, Math.min(1, parseFloat(w[1]) || 0));
+    } else if (w[0] === "done" && w.length === 3) {
+        const opening = w[1] === "open", went = w[2] === "1";
+        if (s.tracking) {
+            s.tracking = false;
+            if (opening === went)
+                s.settle = true;
+            else
+                s.open = false;
+        } else if (went) {
+            // The whole swipe came and went between two reads: open or close it now.
+            s.open = opening;
+        }
+    }
+    return s;
+}

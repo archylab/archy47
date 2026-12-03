@@ -34,33 +34,25 @@ Scope {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/archelon-mission-gesture"
         watchChanges: true
         printErrors: false
+        property bool primed: false
         onFileChanged: gesture.reload()
-        onLoaded: scope.heard(gesture.text().trim())
-    }
-    function heard(s) {
-        if (s === "open") {
-            if (scope.overviewOpen)
+        onLoaded: {
+            // What the file says when the shell starts is an old swipe: only changes count.
+            if (!gesture.primed) {
+                gesture.primed = true;
                 return;
-            scope.fingers = 0;
-            scope.tracking = true;
-            scope.overviewOpen = true;
-        } else if (s === "close") {
-            if (!scope.overviewOpen)
-                return;
-            scope.fingers = 1;
-            scope.tracking = true;
-        } else if (s.startsWith("p ")) {
-            if (scope.tracking)
-                scope.fingers = Math.max(0, Math.min(1, parseFloat(s.slice(2)) || 0));
-        } else if (s.startsWith("end ")) {
-            if (!scope.tracking)
-                return;
-            scope.tracking = false;
-            if (s === "end 1")
-                scope.settled();
-            else
-                scope.overviewOpen = false;
+            }
+            scope.heard(gesture.text());
         }
+    }
+    function heard(line) {
+        const s = MC.hear({ open: scope.overviewOpen, tracking: scope.tracking, fingers: scope.fingers }, line);
+        // Under the fingers from the first frame: tracking before the windows appear.
+        scope.tracking = s.tracking;
+        scope.fingers = s.fingers;
+        scope.overviewOpen = s.open;
+        if (s.settle)
+            scope.settled();
     }
     signal settled
 

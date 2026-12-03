@@ -2,7 +2,7 @@
 // Run: node tests/missioncontrol.mjs (from the repo root)
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../shell/src/Modules/ArchelonMissionControl/mc.js", import.meta.url), "utf8").replace(".pragma library", "");
-const mc = new Function(src + "; return { layout, mix, newWorkspaceId, nearest };")();
+const mc = new Function(src + "; return { layout, mix, newWorkspaceId, nearest, hear };")();
 let fails = 0, count = 0;
 function expect(label, got, want) {
   count++;
@@ -54,6 +54,23 @@ console.log("== helpers");
 expect("half way between two rectangles", mc.mix({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 20, w: 30, h: 50 }, 0.5), { x: 5, y: 10, w: 20, h: 30 });
 expect("a new workspace after the last", mc.newWorkspaceId([1, 4, 2]), 5);
 expect("no workspaces: 1", mc.newWorkspaceId([]), 1);
+
+console.log("== the swipe, read after the fact");
+const shut = { open: false, tracking: false, fingers: 0 };
+const run = (st, lines) => lines.reduce((s, l) => mc.hear(s, l), st);
+const pick = s => [s.open, s.tracking, s.fingers, s.settle];
+expect("every line seen: follows, then settles open", pick(run(shut, ["open 0.0000", "open 0.3000", "open 0.6000", "done open 1"])), [true, false, 0.6, true]);
+expect("the first line missed: still follows", pick(run(shut, ["open 0.4000"])), [true, true, 0.4, false]);
+expect("missed lines, then let go short: closed again", pick(run(shut, ["open 0.1000", "done open 0"])), [false, false, 0.1, false]);
+expect("only the end seen, it went: opens", pick(run(shut, ["done open 1"])), [true, false, 0, false]);
+expect("only the end seen, fell back: stays shut", pick(run(shut, ["done open 0"])), [false, false, 0, false]);
+const opened = { open: true, tracking: false, fingers: 1 };
+expect("swiping up when open: nothing to follow", pick(run(opened, ["open 0.5000"])), [true, false, 1, false]);
+expect("down when open: follows, then closes", pick(run(opened, ["close 0.6000", "done close 1"])), [false, false, 0.6, false]);
+expect("down a little when open: settles back open", pick(run(opened, ["close 0.9000", "done close 0"])), [true, false, 0.9, true]);
+expect("a short swipe up when open leaves it open", pick(run(opened, ["done open 0"])), [true, false, 1, false]);
+expect("down when shut: nothing", pick(run(shut, ["close 0.5000", "done close 1"])), [false, false, 0, false]);
+expect("the startup line means nothing", pick(run(shut, ["idle"])), [false, false, 0, false]);
 
 console.log(fails ? `\n${fails} of ${count} failed` : `\nall ${count} passed`);
 process.exit(fails ? 1 : 0);

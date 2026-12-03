@@ -1033,6 +1033,24 @@ printf '#!/bin/sh\ngrep -q "user.switcher" "%s" && exit 1\nexit 0\n' "$CONF/user
 migrate
 expect "rejected by Hyprland: fails, the old files put back" "$MIGRATION_STATUS $(cmp -s "$CONF/user/binds.lua" "$TMP/old-binds.lua" && echo same) $(grep -c 'follow_mouse = 1,' "$CONF/user/input.lua") $([[ -e $CONF/user/switcher.lua ]] && echo left || echo gone)" "1 same 1 gone"
 
+echo "== 1796265778-mission-swipe-never-missed"
+W=1796265778-mission-swipe-never-missed
+INP=$CONF/user/input.lua
+if git -C "$ARCHELON_ROOT" cat-file -e 98011df 2>/dev/null; then
+  reset_conf; rm -f "$CONF/check.sh"
+  git -C "$ARCHELON_ROOT" show 98011df:config/hypr/user/input.lua > "$INP"
+  migrate
+  expect "old copy: now the same as the repo's, backed up" \
+    "$MIGRATION_STATUS $(cmp -s "$INP" "$ARCHELON_ROOT/config/hypr/user/input.lua" && echo same) $(ls "$HOME"/.config/archelon-backup/*/hypr/user | flat)" "0 same input.lua"
+  sleep 1; migrate
+  expect "second run: no new backup" "$MIGRATION_STATUS $(ls "$HOME/.config/archelon-backup" | wc -l)" "0 1"
+  reset_conf
+  git -C "$ARCHELON_ROOT" show 98011df:config/hypr/user/input.lua | sed 's/MISSION_DISTANCE = 260/MISSION_DISTANCE = 300/' > "$INP"; cp "$INP" "$TMP/mine.lua"
+  migrate
+  expect "a swipe you changed: left alone, no backup" \
+    "$MIGRATION_STATUS $(cmp -s "$INP" "$TMP/mine.lua" && echo same) $(ls "$HOME/.config/archelon-backup" 2>/dev/null | wc -l)" "0 same 0"
+fi
+
 echo
 if ((FAILS)); then echo "$FAILS of $COUNT failed"; exit 1; fi
 echo "all $COUNT passed"

@@ -75,33 +75,48 @@ end
 -- Touchpad: 3-finger swipe up opens Mission Control (as Super + Tab), following the fingers:
 -- the windows lift and spread as far as you have swiped, and settle open or back when
 -- you let go. 3 fingers down closes it the same way. The shell reads the swipe from a
--- small file it watches ($XDG_RUNTIME_DIR/archelon-mission-gesture): "open"/"close" as it
--- begins, "p <0..1>" as it goes, "end 1" (open) or "end 0" (closed) at the end.
+-- small file it watches ($XDG_RUNTIME_DIR/archelon-mission-gesture). It reads after the
+-- fact and a fast swipe overwrites lines it never sees, so every line stands alone:
+-- "open <0..1>" / "close <0..1>" as it goes (how far open), then "done open 1|0" or
+-- "done close 1|0" (whether the swipe went the way it was going).
 local MISSION = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/archelon-mission-gesture"
 local MISSION_DISTANCE = 260     -- touchpad units from closed to fully open
+local MISSION_FLICK = 0.6        -- units per ms: let go this fast and it goes, however short
 local function mission_say(s)
   local f = io.open(MISSION, "w")
   if f then f:write(s, "\n"); f:close() end
 end
 mission_say("idle")   -- there before the shell starts, so its watch sees every change
 local function mission(opening)
-  local dy = 0
+  local kind = opening and "open" or "close"
+  local dy, speed, last = 0, 0, nil
   local function share()
     local p = math.max(0, math.min(1, dy / MISSION_DISTANCE))
     return opening and p or 1 - p
   end
+  local function moved(e)
+    local d = (e.delta and e.delta.y) or 0
+    d = opening and -d or d
+    dy = dy + d
+    if e.time_ms and last and e.time_ms > last then speed = d / (e.time_ms - last) end
+    last = e.time_ms
+  end
   return {
-    start = function() dy = 0; mission_say(opening and "open" or "close") end,
+    start = function(e)
+      dy, speed, last = 0, 0, nil
+      moved(e)
+      mission_say(string.format("%s %.4f", kind, share()))
+    end,
     update = function(e)
-      local d = (e.delta and e.delta.y) or 0
-      dy = dy + (opening and -d or d)
-      mission_say(string.format("p %.4f", share()))
+      moved(e)
+      mission_say(string.format("%s %.4f", kind, share()))
     end,
     finish = function(e)
-      -- Past a quarter of the way (or a flick): the way you were going; else back.
-      local went = not e.cancelled and dy > MISSION_DISTANCE * 0.25
-      mission_say("end " .. (((went and opening) or (not went and not opening)) and "1" or "0"))
-      dy = 0
+      -- Past a quarter of the way, or flicked: the way you were going; else back.
+      local went = not e.cancelled and dy > 0
+                   and (dy > MISSION_DISTANCE * 0.25 or speed > MISSION_FLICK)
+      mission_say("done " .. kind .. (went and " 1" or " 0"))
+      dy, speed, last = 0, 0, nil
     end,
   }
 end
