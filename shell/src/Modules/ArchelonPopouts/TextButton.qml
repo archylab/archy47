@@ -9,9 +9,9 @@ Rectangle {
     property bool primary: false
     signal clicked()
 
-    implicitHeight: 28
-    implicitWidth: label.implicitWidth + (icon ? 22 : 0) + 20
-    radius: ui.radius
+    implicitHeight: 30
+    implicitWidth: label.implicitWidth + (icon ? 22 : 0) + 24
+    radius: height / 2
     color: primary ? (mouse.containsMouse ? Qt.lighter(ui.accent, 1.08) : ui.accent)
          : mouse.containsMouse ? Qt.rgba(ui.text.r, ui.text.g, ui.text.b, 0.12) : Qt.rgba(ui.text.r, ui.text.g, ui.text.b, 0.06)
     Accessible.role: Accessible.Button

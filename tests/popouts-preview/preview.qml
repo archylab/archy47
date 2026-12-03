@@ -8,7 +8,7 @@ import "../../shell/src/Modules/ArchelonPopouts"
 Window {
     id: win
     width: 1460
-    height: 1000
+    height: 1100
     visible: true
     color: "#000000"
 
@@ -48,6 +48,7 @@ Window {
     }
 
     TodayView {
+        id: today
         x: 24
         y: 24
         ui: win.ui
@@ -117,7 +118,7 @@ Window {
 
     UpdatesView {
         x: 24
-        y: 560
+        y: today.y + today.implicitHeight + 24
         ui: win.ui
         status: win.alt ? { state: "on", title: "Up to date", lines: ["Archelon 0.9.0", "Checked automatically"] }
                         : { state: "warn", title: "An update is ready", lines: ["Archelon 0.9.0 · 0.9.1 is out", "2 system fixes wait for the next update", "Checked automatically"], notes: "x" }

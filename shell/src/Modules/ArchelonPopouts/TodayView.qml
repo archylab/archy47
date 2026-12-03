@@ -61,30 +61,45 @@ FocusScope {
         width: view.width - view.pad * 2
         spacing: 14
 
-        // The date, and Settings.
+        // The date, large, and Settings.
         Item {
             width: parent.width
-            height: 40
+            height: 54
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
+                spacing: 2
                 Text {
-                    text: Qt.formatDate(view.now, "dddd")
+                    text: Qt.formatDate(view.now, "dddd").toUpperCase()
                     font.family: view.ui.font
-                    font.pixelSize: 12
-                    color: view.ui.muted
-                }
-                Text {
-                    text: Qt.formatDate(view.now, "d MMMM yyyy")
-                    font.family: view.ui.font
-                    font.pixelSize: 18
+                    font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: view.ui.text
+                    font.letterSpacing: 1.6
+                    color: view.ui.accent
+                }
+                Row {
+                    spacing: 8
+                    Text {
+                        text: Qt.formatDate(view.now, "d MMMM")
+                        font.family: view.ui.font
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: -0.4
+                        color: view.ui.text
+                    }
+                    Text {
+                        anchors.baseline: parent.children[0].baseline
+                        text: Qt.formatDate(view.now, "yyyy")
+                        font.family: view.ui.font
+                        font.pixelSize: 26
+                        font.weight: Font.Light
+                        color: view.ui.muted
+                        opacity: 0.6
+                    }
                 }
             }
             IconButton {
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.top: parent.top
                 ui: view.ui
                 icon: "settings"
                 tip: "Settings"
@@ -94,7 +109,7 @@ FocusScope {
 
         Row {
             width: parent.width
-            spacing: 18
+            spacing: 20
 
             // ---- The calendar and the day's events ----
             Column {
@@ -107,7 +122,8 @@ FocusScope {
                     height: 30
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Qt.formatDate(view.month, "MMMM yyyy")
+                        textFormat: Text.StyledText
+                        text: Qt.formatDate(view.month, "MMMM") + ` <font color="${view.ui.muted}">${Qt.formatDate(view.month, "yyyy")}</font>`
                         font.family: view.ui.font
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
@@ -148,12 +164,15 @@ FocusScope {
                         Text {
                             required property string modelData
                             width: cal.cell
-                            height: 22
+                            height: 24
                             horizontalAlignment: Text.AlignHCenter
-                            text: modelData
+                            text: modelData.toUpperCase()
                             font.family: view.ui.font
-                            font.pixelSize: 11
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1
                             color: view.ui.muted
+                            opacity: 0.7
                         }
                     }
                     Repeater {
@@ -167,7 +186,7 @@ FocusScope {
                             readonly property bool today: !isWeek && !!c && P.sameDay(c.date, view.now)
                             readonly property bool chosen: !isWeek && !!c && P.sameDay(c.date, view.selected) && !today
                             width: cal.cell
-                            height: 34
+                            height: 36
 
                             Text {
                                 visible: cellItem.isWeek
@@ -178,31 +197,34 @@ FocusScope {
                                 color: view.ui.muted
                                 opacity: 0.7
                             }
+                            readonly property bool weekend: !!c && (c.date.getDay() === 0 || c.date.getDay() === 6)
                             Rectangle {
                                 visible: !cellItem.isWeek
                                 anchors.centerIn: parent
-                                width: Math.min(cal.cell - 4, 34)
-                                height: 30
-                                radius: view.ui.radius
+                                width: 32
+                                height: 32
+                                radius: 16
                                 color: cellItem.today ? view.ui.accent
-                                     : dayMouse.containsMouse ? Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.08) : "transparent"
-                                border.width: cellItem.chosen ? 1 : 0
+                                     : dayMouse.containsMouse ? Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.09) : "transparent"
+                                border.width: cellItem.chosen ? 1.5 : 0
                                 border.color: view.ui.accent
+                                Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
                                     anchors.centerIn: parent
-                                    anchors.verticalCenterOffset: -1
+                                    anchors.verticalCenterOffset: !!cellItem.c && !!view.eventDays[cellItem.c.key] ? -2 : 0
                                     text: cellItem.c ? cellItem.c.day : ""
-                                    font.family: view.ui.mono
+                                    font.family: view.ui.font
+                                    font.features: { "tnum": 1 }
                                     font.pixelSize: 13
-                                    font.weight: cellItem.today ? Font.DemiBold : Font.Normal
-                                    color: cellItem.today ? view.ui.onAccent : view.ui.text
-                                    opacity: cellItem.c && cellItem.c.inMonth ? 1 : 0.35
+                                    font.weight: cellItem.today ? Font.Bold : Font.Medium
+                                    color: cellItem.today ? view.ui.onAccent : cellItem.weekend ? view.ui.muted : view.ui.text
+                                    opacity: cellItem.c && cellItem.c.inMonth ? 1 : 0.22
                                 }
                                 Rectangle {
                                     visible: !!cellItem.c && !!view.eventDays[cellItem.c.key]
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 3
+                                    anchors.bottomMargin: 4
                                     width: 4
                                     height: 4
                                     radius: 2
@@ -228,20 +250,34 @@ FocusScope {
 
                 // The chosen day's events.
                 Text {
-                    text: P.sameDay(view.selected, view.now) ? "Today" : Qt.formatDate(view.selected, "dddd d MMMM")
+                    text: (P.sameDay(view.selected, view.now) ? "Today" : Qt.formatDate(view.selected, "dddd d MMMM")).toUpperCase()
                     font.family: view.ui.font
-                    font.pixelSize: 12
+                    font.pixelSize: 10
                     font.weight: Font.DemiBold
+                    font.letterSpacing: 1.2
                     color: view.ui.muted
                 }
-                Text {
+                Row {
                     visible: view.events.length === 0
                     width: parent.width
-                    text: view.calendarAvailable ? "Nothing on" : "No calendar connected. khal or the built-in calendar show events here."
-                    wrapMode: Text.WordWrap
-                    font.family: view.ui.font
-                    font.pixelSize: 13
-                    color: view.ui.muted
+                    spacing: 10
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: view.calendarAvailable ? "event_available" : "calendar_add_on"
+                        font.family: view.ui.iconFont
+                        font.pixelSize: 20
+                        color: view.ui.muted
+                        opacity: 0.7
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 30
+                        text: view.calendarAvailable ? "Nothing on" : "No calendar connected yet"
+                        wrapMode: Text.WordWrap
+                        font.family: view.ui.font
+                        font.pixelSize: 13
+                        color: view.ui.muted
+                    }
                 }
                 Column {
                     width: parent.width
@@ -264,7 +300,8 @@ FocusScope {
                                 x: 10
                                 width: 64
                                 text: modelData.time || ""
-                                font.family: view.ui.mono
+                                font.family: view.ui.font
+                                font.features: { "tnum": 1 }
                                 font.pixelSize: 12
                                 color: view.ui.muted
                             }
@@ -302,17 +339,22 @@ FocusScope {
                 }
             }
 
+            // ---- Weather, media: on a card of their own ----
             Rectangle {
-                width: 1
-                height: Math.max(calCol.height, weatherCol.height)
-                color: Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.08)
-            }
+                id: weatherCard
+                width: body.width - calCol.width - 20
+                height: Math.max(calCol.height, weatherCol.implicitHeight + 32)
+                radius: 12
+                color: Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.045)
+                border.width: 1
+                border.color: Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.05)
 
-            // ---- Weather, media ----
             Column {
                 id: weatherCol
-                width: body.width - calCol.width - 1 - 18 * 2
-                spacing: 12
+                x: 16
+                y: w.state === "ok" ? 16 : Math.round((weatherCard.height - implicitHeight) / 2)
+                width: weatherCard.width - 32
+                spacing: 14
 
                 readonly property var w: view.weather || ({ state: "off" })
 
@@ -354,31 +396,33 @@ FocusScope {
                 Item {
                     visible: weatherCol.w.state === "ok"
                     width: parent.width
-                    height: 56
+                    height: 60
+                    Text {
+                        id: nowTemp
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: weatherCol.w.temp || ""
+                        font.family: view.ui.font
+                        font.pixelSize: 46
+                        font.weight: Font.Light
+                        font.letterSpacing: -1.5
+                        color: view.ui.text
+                    }
                     Text {
                         id: nowIcon
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         text: weatherCol.w.icon || "cloud"
                         font.family: view.ui.iconFont
-                        font.pixelSize: 40
+                        font.pixelSize: 38
                         color: view.ui.accent
-                    }
-                    Text {
-                        id: nowTemp
-                        anchors.left: nowIcon.right
-                        anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: weatherCol.w.temp || ""
-                        font.family: view.ui.mono
-                        font.pixelSize: 30
-                        color: view.ui.text
                     }
                     Column {
                         anchors.left: nowTemp.right
-                        anchors.leftMargin: 12
-                        anchors.right: parent.right
+                        anchors.leftMargin: 14
+                        anchors.right: nowIcon.left
+                        anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 1
+                        spacing: 2
                         Text {
                             width: parent.width
                             text: weatherCol.w.condition || ""
@@ -398,85 +442,155 @@ FocusScope {
                     }
                 }
 
-                // The next hours.
-                Row {
+                // The next hours, on a strip.
+                Rectangle {
                     visible: weatherCol.w.state === "ok" && (weatherCol.w.hours || []).length > 0
                     width: parent.width
-                    Repeater {
-                        model: (weatherCol.w.hours || []).slice(0, 6)
-                        Column {
-                            required property var modelData
-                            width: weatherCol.width / 6
-                            spacing: 3
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: modelData.time
-                                font.family: view.ui.mono
-                                font.pixelSize: 11
-                                color: view.ui.muted
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: modelData.icon
-                                font.family: view.ui.iconFont
-                                font.pixelSize: 20
-                                color: view.ui.text
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: modelData.temp
-                                font.family: view.ui.mono
-                                font.pixelSize: 12
-                                color: view.ui.text
+                    height: hours.implicitHeight + 20
+                    radius: 10
+                    color: Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.04)
+                    Row {
+                        id: hours
+                        y: 10
+                        width: parent.width
+                        Repeater {
+                            model: (weatherCol.w.hours || []).slice(0, 6)
+                            Column {
+                                required property var modelData
+                                required property int index
+                                width: hours.width / 6
+                                spacing: 5
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: parent.index === 0 ? "Now" : modelData.time.replace(/:00$/, "")
+                                    font.family: view.ui.font
+                                    font.features: { "tnum": 1 }
+                                    font.pixelSize: 11
+                                    font.weight: parent.index === 0 ? Font.DemiBold : Font.Normal
+                                    color: view.ui.muted
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.icon
+                                    font.family: view.ui.iconFont
+                                    font.pixelSize: 20
+                                    color: view.ui.text
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.temp
+                                    font.family: view.ui.font
+                                    font.features: { "tnum": 1 }
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: view.ui.text
+                                }
                             }
                         }
                     }
                 }
 
-                // The next days.
+                // The next days: each one's low to high on a bar spanning the week's range.
                 Column {
+                    id: days
                     visible: weatherCol.w.state === "ok" && (weatherCol.w.days || []).length > 0
                     width: parent.width
-                    spacing: 0
+                    spacing: 2
+                    readonly property var list: (weatherCol.w.days || []).slice(0, 5)
+                    readonly property real lo: Math.min(...list.map(d => parseFloat(d.low)).filter(n => !isNaN(n)), 99)
+                    readonly property real hi: Math.max(...list.map(d => parseFloat(d.high)).filter(n => !isNaN(n)), -99)
                     Repeater {
-                        model: (weatherCol.w.days || []).slice(0, 5)
+                        model: days.list
                         Item {
+                            id: dayRow
                             required property var modelData
+                            readonly property real low: parseFloat(modelData.low)
+                            readonly property real high: parseFloat(modelData.high)
                             width: parent.width
-                            height: 26
+                            height: 30
                             Text {
+                                id: dayName
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 92
+                                width: 84
                                 text: modelData.day
                                 font.family: view.ui.font
                                 font.pixelSize: 13
+                                font.weight: Font.Medium
                                 color: view.ui.text
                                 elide: Text.ElideRight
                             }
-                            Text {
-                                x: 96
+                            Column {
+                                id: dayIcon
+                                anchors.left: dayName.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.icon
-                                font.family: view.ui.iconFont
-                                font.pixelSize: 18
+                                width: 34
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: dayRow.modelData.icon
+                                    font.family: view.ui.iconFont
+                                    font.pixelSize: 18
+                                    color: view.ui.text
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    visible: dayRow.modelData.rain >= 10
+                                    text: dayRow.modelData.rain + "%"
+                                    font.family: view.ui.font
+                                    font.pixelSize: 9
+                                    font.weight: Font.DemiBold
+                                    color: view.ui.accent
+                                }
+                            }
+                            Text {
+                                id: lowText
+                                anchors.left: dayIcon.right
+                                anchors.leftMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 32
+                                horizontalAlignment: Text.AlignRight
+                                text: dayRow.modelData.low
+                                font.family: view.ui.font
+                                font.features: { "tnum": 1 }
+                                font.pixelSize: 13
                                 color: view.ui.muted
                             }
                             Text {
-                                x: 124
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: modelData.rain > 0
-                                text: modelData.rain + " %"
-                                font.family: view.ui.mono
-                                font.pixelSize: 11
-                                color: view.ui.muted
-                            }
-                            Text {
+                                id: highText
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.low + "  " + modelData.high
-                                font.family: view.ui.mono
-                                font.pixelSize: 12
+                                width: 32
+                                horizontalAlignment: Text.AlignRight
+                                text: dayRow.modelData.high
+                                font.family: view.ui.font
+                                font.features: { "tnum": 1 }
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
                                 color: view.ui.text
+                            }
+                            // The bar: the week's range as a track, this day's part filled.
+                            Rectangle {
+                                id: track
+                                anchors.left: lowText.right
+                                anchors.leftMargin: 10
+                                anchors.right: highText.left
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 5
+                                radius: 2.5
+                                color: Qt.rgba(view.ui.text.r, view.ui.text.g, view.ui.text.b, 0.08)
+                                readonly property real span: Math.max(1, days.hi - days.lo)
+                                Rectangle {
+                                    visible: !isNaN(dayRow.low) && !isNaN(dayRow.high)
+                                    x: track.width * (dayRow.low - days.lo) / track.span
+                                    width: Math.max(height, track.width * (dayRow.high - dayRow.low) / track.span)
+                                    height: parent.height
+                                    radius: parent.radius
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: Qt.rgba(view.ui.accent.r, view.ui.accent.g, view.ui.accent.b, 0.55) }
+                                        GradientStop { position: 1; color: view.ui.accent }
+                                    }
+                                }
                             }
                         }
                     }
@@ -496,6 +610,7 @@ FocusScope {
                     media: view.media || ({})
                     onCommand: what => view.mediaCommand(what)
                 }
+            }
             }
         }
 
