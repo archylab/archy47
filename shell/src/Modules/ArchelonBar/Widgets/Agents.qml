@@ -1,6 +1,6 @@
 // archelonAgents: how much of each AI agent's plan is used (from
-// /usr/local/bin/archelon-agent-usage). On the bar: each provider's mark and its highest
-// limit, side by side (warning colours from 70 %). The popout has a card per agent: its
+// /usr/local/bin/archelon-agent-usage). On the bar: one icon, in warning colours once any
+// plan passes 70 %. The popout has a card per agent: its
 // mark and maker, its highest limit large, then a meter per limit with when it resets.
 import QtQuick
 import QtQuick.Layouts
@@ -65,47 +65,18 @@ ArchelonBarWidget {
         onTriggered: { root.nowSec = Date.now() / 1000; root.refresh(); }
     }
 
-    // The cell is the hover, the pressed look and the click; what it shows is drawn over it.
+    // One icon; it takes the warning colours once a plan passes 70 % (the popout has the
+    // numbers).
+    readonly property real peak: measured.length ? Math.max(...measured.map(a => a.peak)) : 0
+
     BarCell {
         id: cell
         ui: root.ui
-        icon: root.measured.length ? "" : "smart_toy"
-        quiet: true
-        implicitWidth: (root.measured.length ? marks.implicitWidth : root.ui.m.icon) + root.ui.m.pad * 2
+        icon: "smart_toy"
+        quiet: root.peak < 70
+        tint: root.peak >= 90 ? root.ui.danger : root.peak >= 70 ? root.ui.warn : "transparent"
         open: agentsPopout.shouldBeVisible
         onClicked: button => root.activate(button)
-
-        Row {
-            id: marks
-            anchors.centerIn: parent
-            spacing: 12
-
-            Repeater {
-                model: root.measured
-
-                Row {
-                    id: one
-                    required property var modelData
-                    readonly property color level: modelData.peak >= 90 ? root.ui.danger : modelData.peak >= 70 ? root.ui.warn : root.ui.text
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 5
-
-                    AgentMark {
-                        anchors.verticalCenter: parent.verticalCenter
-                        agent: one.modelData.id
-                        size: Math.round(root.ui.m.text * 1.05)
-                        ink: root.ui.text
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: Math.round(one.modelData.peak) + "%"
-                        font.family: root.ui.mono
-                        font.pixelSize: root.ui.m.text
-                        color: one.level
-                    }
-                }
-            }
-        }
     }
 
     function activate(button) {

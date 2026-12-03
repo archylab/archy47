@@ -10,6 +10,7 @@ var WIDGETS = {
     workspaceSwitcher: "Workspaces",
     focusedWindow: "WindowTitle",
     clock: "Clock",
+    archelonIsland: "Island",
     weather: "Weather",
     music: "Media",
     systemTray: "Tray",
@@ -91,13 +92,18 @@ function edge(config) {
 // Sizes at the bar's font scale: 32 px tall, 13 px text, 18 px icons at 1.
 function metrics(fontScale) {
     const s = scaleOf(fontScale);
+    const height = Math.round(36 * s);
+    const pill = Math.round(28 * s);
     return {
-        height: Math.round(32 * s),
+        height: height,
         text: Math.round(13 * s),
-        icon: Math.round(18 * s),
+        icon: Math.round(17 * s),
+        slot: Math.round(30 * s),   // every icon's own width: icons sit evenly apart
+        pill: pill,                 // the rounded island each row floats in
+        inset: Math.round((height - pill) / 2),
         gap: 8,      // between widgets
-        pad: 10,     // inside a widget
-        end: 12      // at the bar's ends
+        pad: 10,     // inside a text widget
+        end: 8       // between an island and the screen's edge
     };
 }
 

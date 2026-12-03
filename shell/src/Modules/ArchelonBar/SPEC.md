@@ -6,20 +6,23 @@ few options, Hyprland only. The old bar (Modules/DBar) is gone.
 
 ## Look (Archelon's "Agent" style, the default)
 
-- A flat strip on the top edge of every screen: `Theme.surfaceContainer` at the bar's
-  transparency (default 0.94), no border, no pills, no shadow, square ends.
-- 32 px tall at font scale 1 (scales with the bar's `fontScale`), 8 px between widgets,
-  10 px padding inside a widget, 12 px at the ends.
-- Text: `Theme.fontFamily` 13 px; figures (clock, percentages) in `Theme.monoFontFamily`.
-  Icons: Material Symbols (`Fonts.icons`), 18 px, `Theme.surfaceText`; `Theme.surfaceVariantText`
-  for quiet things. Accent (`Theme.primary`) only for what's active: the current workspace,
-  recording, a warning.
-- Hover: a faint `Theme.surfaceText` at 6 % behind the widget, `Theme.cornerRadius`
-  (2 px in the Agent look). Pressed or its popout open: accent at 16 %.
-- Left: launcher, home and workspaces, the focused window's title. Centre: clock and date,
-  weather. Right: tray, clipboard, Agents, CPU, memory, notifications, battery,
-  control centre (status icons: network, Bluetooth, volume). The default widget lists in
-  Common/settings/SettingsSpec.js already say this; follow them.
+- Nothing across the screen: each non-empty row floats in its own island, a pill
+  (`Theme.surfaceContainer` at the bar's transparency, default 0.94, a 1 px border of the
+  text colour at 8 %), 28 px tall, centred in the 36 px the bar reserves, 8 px from the edge.
+- Icons only: a widget with icons shows nothing else (no labels, no figures: its popout
+  has them), each icon in its own 30 px slot, widgets touching, so icons sit evenly apart.
+  Widgets without an icon (clock, window title) show their words.
+- Icons: Material Symbols (`Fonts.icons`), 17 px, `Theme.surfaceText`; `Theme.surfaceVariantText`
+  for quiet things. Accent (`Theme.primary`) only for what's active; warning colours tint
+  an icon (a busy CPU, an agent plan past 70 %).
+- Hover: a round `Theme.surfaceText` at 6 % behind the icon. Pressed or its popout open:
+  accent at 16 %.
+- The Island (`archelonIsland`, IslandFace.qml) in the middle: the time and date, growing
+  on a spring into the playing track (cover, title, a dancing equaliser) or, for a few
+  seconds, a new notification.
+- The default: the Island, and one row on the right: launcher, tray, clipboard, Agents, notifications,
+  battery, control centre (network, Bluetooth, volume). Settings v44 moves existing bars
+  there and drops the word and figure widgets.
 
 ## Configuration
 

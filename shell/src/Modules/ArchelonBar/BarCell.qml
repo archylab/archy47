@@ -1,5 +1,6 @@
-// One widget's face on the bar: icons and a label in a strip-tall cell, with the hover and
-// pressed looks. Plain QtQuick (colours, fonts and sizes come in through `ui`), so the
+// One widget's face on the bar, with the hover and pressed looks. A widget with icons shows
+// only its icons, each in a slot of the same width (so a row of them is evenly spaced); a
+// widget without one (the clock, the window title) shows its words. Plain QtQuick (colours, fonts and sizes come in through `ui`), so the
 // preview can draw it without a session. Most widgets are just this with live values.
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -31,15 +32,18 @@ Item {
 
     readonly property color ink: active ? ui.accent : quiet ? ui.quiet : ui.text
     readonly property var iconList: (icon ? [icon] : []).concat(icons || [])
+    readonly property bool iconOnly: iconList.length > 0
 
-    implicitWidth: content.implicitWidth + ui.m.pad * 2
+    implicitWidth: iconOnly ? iconList.length * ui.m.slot : content.implicitWidth + ui.m.pad * 2
     implicitHeight: ui.m.height
 
     Rectangle {
         anchors.fill: parent
-        anchors.topMargin: 3
-        anchors.bottomMargin: 3
-        radius: cell.ui.radius
+        anchors.topMargin: cell.ui.m.inset + 2
+        anchors.bottomMargin: cell.ui.m.inset + 2
+        anchors.leftMargin: cell.iconOnly ? 2 : 0
+        anchors.rightMargin: cell.iconOnly ? 2 : 0
+        radius: height / 2
         color: cell.open || cell.pressed ? Qt.rgba(cell.ui.accent.r, cell.ui.accent.g, cell.ui.accent.b, 0.16)
              : cell.hovered && cell.hoverable ? Qt.rgba(cell.ui.text.r, cell.ui.text.g, cell.ui.text.b, 0.06)
              : "transparent"
@@ -48,34 +52,41 @@ Item {
     Row {
         id: content
         anchors.centerIn: parent
-        spacing: 6
+        spacing: cell.iconOnly ? 0 : 6
 
         Repeater {
             model: cell.iconList
-            Text {
+            Item {
+                id: slot
                 required property var modelData
                 required property int index
-                anchors.verticalCenter: parent.verticalCenter
-                text: typeof modelData === "string" ? modelData : (modelData.name || "")
-                font.family: cell.ui.icons
-                font.pixelSize: cell.ui.m.icon
-                color: typeof modelData === "object" && modelData.color ? modelData.color
-                     : cell.tint.a > 0 ? cell.tint : cell.ink
+                width: cell.ui.m.slot
+                height: cell.ui.m.height
+
+                Text {
+                    id: glyph
+                    anchors.centerIn: parent
+                    text: typeof slot.modelData === "string" ? slot.modelData : (slot.modelData.name || "")
+                    font.family: cell.ui.icons
+                    font.pixelSize: cell.ui.m.icon
+                    color: typeof slot.modelData === "object" && slot.modelData.color ? slot.modelData.color
+                         : cell.tint.a > 0 ? cell.tint : cell.ink
+                }
 
                 Rectangle {
-                    visible: cell.dot && parent.index === 0
+                    visible: cell.dot && slot.index === 0
                     width: 6
                     height: 6
                     radius: 3
-                    x: parent.width - 4
-                    y: 2
+                    x: glyph.x + glyph.width - 4
+                    y: glyph.y + 1
                     color: cell.ui.accent
                 }
             }
         }
 
         Text {
-            visible: cell.note !== ""
+            visible: cell.note !== "" && !cell.iconOnly
             anchors.verticalCenter: parent.verticalCenter
             text: cell.note
             font.family: cell.ui.font
@@ -85,7 +96,7 @@ Item {
 
         Text {
             id: label
-            visible: cell.text !== ""
+            visible: cell.text !== "" && !cell.iconOnly
             anchors.verticalCenter: parent.verticalCenter
             text: cell.text
             font.family: cell.mono ? cell.ui.mono : cell.ui.font
@@ -98,7 +109,7 @@ Item {
         }
 
         Text {
-            visible: cell.after !== ""
+            visible: cell.after !== "" && !cell.iconOnly
             anchors.verticalCenter: parent.verticalCenter
             text: cell.after
             font.family: cell.ui.font

@@ -1636,9 +1636,11 @@ var LOCAL_SPEC = {
                 position: 0,
                 screenPreferences: ["all"],
                 showOnLastDisplay: true,
-                leftWidgets: ["launcherButton", "workspaceSwitcher", "focusedWindow"],
-                centerWidgets: ["music", "clock", "weather"],
-                rightWidgets: ["systemTray", "clipboard", "cpuUsage", "memUsage", "notificationButton", "battery", "controlCenterButton"],
+                // The Island in the middle (the time, growing into music and notifications),
+                // and one row of icons top right (no words, no figures: the popouts have them).
+                leftWidgets: [],
+                centerWidgets: ["archelonIsland"],
+                rightWidgets: ["launcherButton", "systemTray", "clipboard", "archelonAgents", "notificationButton", "battery", "controlCenterButton"],
                 spacing: 4,
                 innerPadding: 2,
                 barInsetPadding: -1,
@@ -1813,7 +1815,7 @@ var ARCHELON_DEFAULTS = {
     animationDuration: 140,
     controlCenterTileColorMode: "primary",
     buttonColorMode: "primary",
-    hyprlandLayoutRadiusOverride: 2,
+    hyprlandLayoutRadiusOverride: 10,   // windows: soft, smooth corners (rounding_power 2.4)
     hyprlandLayoutBorderSize: 1,
     hyprlandLayoutGapsOverride: 4,
     hyprlandLayoutGapsOutOverride: 8

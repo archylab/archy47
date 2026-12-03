@@ -44,8 +44,6 @@ FocusScope {
         height: header.height + list.height + footer.height + 2
         radius: view.radius + 4
         color: view.surface
-        border.color: Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.6)
-        border.width: 1
         clip: true
 
         // The search line.

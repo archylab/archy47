@@ -113,7 +113,8 @@ Window {
 
             Loader {
                 id: loader
-                sourceComponent: slot.modelData.id === "workspaceSwitcher" ? workspaces
+                sourceComponent: slot.modelData.id === "archelonIsland" ? island
+                               : slot.modelData.id === "workspaceSwitcher" ? workspaces
                                : slot.modelData.id === "systemTray" ? tray
                                : slot.modelData.id === "spacer" ? spacer
                                : slot.modelData.id === "separator" ? separator
@@ -141,11 +142,30 @@ Window {
                     Rectangle {
                         visible: slot.hovered
                         anchors.fill: parent
-                        anchors.topMargin: 3
-                        anchors.bottomMargin: 3
-                        radius: win.ui.radius
+                        anchors.topMargin: win.ui.m.inset + 2
+                        anchors.bottomMargin: win.ui.m.inset + 2
+                        anchors.leftMargin: 2
+                        anchors.rightMargin: 2
+                        radius: height / 2
                         color: Qt.rgba(win.ui.text.r, win.ui.text.g, win.ui.text.b, 0.06)
                     }
+                }
+            }
+            Component {
+                id: island
+                IslandFace {
+                    ui: win.ui
+                    reduceMotion: true
+                    time: "18:42"
+                    date: "Mon 30 Nov"
+                    hasMedia: !!win.state.music
+                    playing: win.state.music === "playing"
+                    title: "Teardrop"
+                    artist: "Massive Attack"
+                    pinging: !!win.state.ping
+                    pingApp: "Signal"
+                    pingText: "Sam: are we still on for lunch tomorrow?"
+                    hovered: win.state.hover === "archelonIsland"
                 }
             }
             Component {
@@ -214,7 +234,10 @@ Window {
                                 "systemUpdate", "idleInhibitor", "separator", "network", "vpn", "bluetooth", "volume",
                                 "notificationButton", "battery", "powerMenuButton"]);
         }],
-        ["font-scale-125", () => { config = defaults; fontScale = 1.25; state = {}; }],
+        ["island-music", () => { mode = "dark"; config = defaults; state = { music: "playing" }; }],
+        ["island-ping", () => { state = { ping: true }; }],
+        ["island-light-music", () => { mode = "light"; state = { music: "paused", hover: "archelonIsland" }; }],
+        ["font-scale-125", () => { mode = "dark"; config = defaults; fontScale = 1.25; state = {}; }],
         ["bottom", () => { fontScale = 1; state = { bottom: true }; }],
         ["recording", () => { state = { capture: "recording", captureTime: "1:07" }; }],
         ["recording-light", () => { mode = "light"; state = { capture: "recording", captureTime: "12:45" }; }],

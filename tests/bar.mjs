@@ -40,8 +40,9 @@ expect("the spec's extra ids are drawn",
        ["network", "vpn", "bluetooth", "volume", "idleInhibitor", "keyboard_layout_name", "privacyIndicator", "powerMenuButton",
         "systemUpdate", "notepadButton", "colorPicker", "spacer", "separator"].filter(id => !B.supported(id)), []);
 expect("an unknown id has no file", B.widgetFile("island"), "");
-expect("the defaults, as entries", B.entries(defaults.leftWidgets, "left").map(e => [e.id, e.key, e.section]),
-       [["launcherButton", "launcherButton#1", "left"], ["workspaceSwitcher", "workspaceSwitcher#1", "left"], ["focusedWindow", "focusedWindow#1", "left"]]);
+expect("the defaults: the Island in the middle, one row of icons on the right", [defaults.leftWidgets, defaults.centerWidgets], [[], ["archelonIsland"]]);
+expect("the defaults, as entries", B.entries(defaults.rightWidgets, "right").slice(0, 2).map(e => [e.id, e.key, e.section]),
+       [["launcherButton", "launcherButton#1", "right"], ["systemTray", "systemTray#1", "right"]]);
 expect("objects keep their options; hidden and unknown entries drop out quietly",
        B.entries(["clock", { id: "clock", clockCompactMode: true }, { id: "battery", enabled: false }, "runningApps", { id: "nope" }, null, 3], "center")
          .map(e => [e.key, e.options]),
@@ -52,10 +53,11 @@ expect("no list, no widgets", B.entries(undefined), []);
 console.log("== where and how big");
 expect("top, bottom; left and right show on top", [0, 1, 2, 3, undefined].map(p => B.edge({ position: p })), ["top", "bottom", "top", "top", "top"]);
 expect("island and dot configs aren't bars", [{}, { island: true }, { dot: true }, null].map(B.isBar), [true, false, false, false]);
-expect("32 px, 13 px text, 18 px icons at font scale 1", [B.metrics(1).height, B.metrics(1).text, B.metrics(1).icon], [32, 13, 18]);
-expect("scaled with the bar's font scale", [B.metrics(1.25).height, B.metrics(1.25).text, B.metrics(1.25).icon], [40, 16, 23]);
-expect("a missing or silly scale is 1; extremes are held", [B.metrics(undefined).height, B.metrics("x").height, B.metrics(9).height, B.metrics(0.1).height], [32, 32, 64, 16]);
-expect("thickness on whole, even device pixels", [B.thickness(1, 1), B.thickness(1, 1.5), B.thickness(1.1, 1)], [32, 32, 36]);
+expect("36 px, 13 px text, 17 px icons at font scale 1", [B.metrics(1).height, B.metrics(1).text, B.metrics(1).icon], [36, 13, 17]);
+expect("icons in even 30 px slots, islands 28 px tall and centred", [B.metrics(1).slot, B.metrics(1).pill, B.metrics(1).inset], [30, 28, 4]);
+expect("scaled with the bar's font scale", [B.metrics(1.25).height, B.metrics(1.25).text, B.metrics(1.25).icon], [45, 16, 21]);
+expect("a missing or silly scale is 1; extremes are held", [B.metrics(undefined).height, B.metrics("x").height, B.metrics(9).height, B.metrics(0.1).height], [36, 36, 72, 18]);
+expect("thickness on whole, even device pixels", [B.thickness(1, 1), B.thickness(1, 1.5), B.thickness(1.1, 1)], [36, 36, 40]);
 
 console.log("== what the shared layout is told");
 const lc = B.layoutConfig(Object.assign({}, defaults, { position: 3, spacing: 12, bottomGap: 6, gothCornersEnabled: true, hideOnLastDisplay: true, useOverlayLayer: true }));
@@ -85,7 +87,7 @@ function layout(configs, screen, list = screens) {
 }
 const bar = (o) => Object.assign({}, defaults, o);
 expect("the default bar: every screen, on top, reserving its thickness",
-       screens.map(s => layout([defaults], s)), [[["default", "top", "bar", 32]], [["default", "top", "bar", 32]]]);
+       screens.map(s => layout([defaults], s)), [[["default", "top", "bar", 36.8]], [["default", "top", "bar", 36]]]);
 expect("a bar for one display only", screens.map(s => layout([bar({ screenPreferences: ["DP-1"] })], s).length), [0, 1]);
 expect("...and on the only display left when that one is unplugged",
        layout([bar({ screenPreferences: ["DP-1"], showOnLastDisplay: true })], screens[0], [screens[0]]).length, 1);
@@ -93,11 +95,11 @@ expect("...but not when showOnLastDisplay is off",
        layout([bar({ screenPreferences: ["DP-1"], showOnLastDisplay: false })], screens[0], [screens[0]]).length, 0);
 expect("hideOnLastDisplay is ignored", layout([bar({ hideOnLastDisplay: true })], screens[0], [screens[0]]).length, 1);
 expect("a disabled bar isn't anywhere", layout([bar({ enabled: false })], screens[1]), []);
-expect("a Left bar sits on top", layout([bar({ position: 2 })], screens[1]), [["default", "top", "bar", 32]]);
+expect("a Left bar sits on top", layout([bar({ position: 2 })], screens[1]), [["default", "top", "bar", 36]]);
 expect("auto-hide and hidden bars reserve nothing", [layout([bar({ autoHide: true })], screens[1]), layout([bar({ visible: false })], screens[1])],
        [[["default", "top", "bar", -1]], [["default", "top", "bar", -1]]]);
 expect("a top and a bottom bar, each reserving its own edge",
-       layout([defaults, bar({ id: "b", position: 1, fontScale: 1.25 })], screens[1]), [["default", "top", "bar", 32], ["b", "bottom", "bar", 40]]);
+       layout([defaults, bar({ id: "b", position: 1, fontScale: 1.25 })], screens[1]), [["default", "top", "bar", 36], ["b", "bottom", "bar", 46]]);
 expect("two on top stack (placed by margins, not exclusive zones)",
        layout([defaults, bar({ id: "b", position: 3 })], screens[1]).map(i => [i[0], i[1], i[3]]), [["default", "top", -1], ["b", "top", -1]]);
 expect("the Island's own config gets no bar row", layout([{ id: "i", island: true, enabled: true, position: 0 }], screens[1]).filter(i => i[2] === "bar"), []);

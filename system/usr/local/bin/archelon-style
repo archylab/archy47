@@ -70,8 +70,9 @@ AGENT = {
         # Toggles and buttons in the full accent: the accent means "on".
         "controlCenterTileColorMode": "primary",
         "buttonColorMode": "primary",
-        # Windows: the same 2px corners, a 1px accent border, tight gaps.
-        "hyprlandLayoutRadiusOverride": 2,
+        # Windows: softly rounded 10px corners (a smooth curve, rounding_power 2.4), a 1px
+        # accent border, tight gaps.
+        "hyprlandLayoutRadiusOverride": 10,
         "hyprlandLayoutBorderSize": 1,
         "hyprlandLayoutGapsOverride": 4,
         "hyprlandLayoutGapsOutOverride": 8,

@@ -762,7 +762,58 @@ function migrateToVersion(obj, targetVersion) {
         settings.configVersion = 43;
     }
 
+    if (currentVersion < 44 && targetVersion >= 44) {
+        migrateIconBar(settings);
+        settings.configVersion = 44;
+    }
+
+    // v45: the Island takes the middle of a bar that has nothing there
+    if (currentVersion < 45 && targetVersion >= 45) {
+        for (const bar of Array.isArray(settings.barConfigs) ? settings.barConfigs : []) {
+            if (bar && typeof bar === "object" && bar.island !== true && bar.dot !== true
+                    && (!Array.isArray(bar.centerWidgets) || bar.centerWidgets.length === 0))
+                bar.centerWidgets = ["archelonIsland"];
+        }
+        settings.configVersion = 45;
+    }
+
+    // v46: windows get softly rounded corners (10 px, was Archelon's 2)
+    if (currentVersion < 46 && targetVersion >= 46) {
+        if (settings.hyprlandLayoutRadiusOverride === undefined || settings.hyprlandLayoutRadiusOverride === 2)
+            settings.hyprlandLayoutRadiusOverride = 10;
+        settings.configVersion = 46;
+    }
+
     return settings;
+}
+
+// v44: the bar is one row of icons, top right. Every bar's widgets move to its right row, in
+// order, without the ones that are words or figures (the clock, the window title, the
+// workspaces, the meters); the launcher leads.
+var WORDS_ON_THE_BAR = ["clock", "focusedWindow", "workspaceSwitcher", "weather", "music", "keyboard_layout_name",
+    "spacer", "separator", "cpuUsage", "memUsage", "cpuTemp", "diskUsage", "network_speed_monitor", "predarchAgents"];
+function migrateIconBar(settings) {
+    if (!Array.isArray(settings.barConfigs))
+        return;
+    for (const bar of settings.barConfigs) {
+        if (!bar || typeof bar !== "object" || bar.island === true || bar.dot === true)
+            continue;
+        const all = [].concat(bar.leftWidgets || [], bar.centerWidgets || [], bar.rightWidgets || []);
+        const seen = {};
+        const right = all.filter(w => {
+            const id = typeof w === "string" ? w : (w && (w.id || w.widgetId)) || "";
+            if (!id || WORDS_ON_THE_BAR.indexOf(id) >= 0 || seen[id])
+                return false;
+            seen[id] = true;
+            return true;
+        });
+        const launcher = right.findIndex(w => (typeof w === "string" ? w : w && w.id) === "launcherButton");
+        if (launcher > 0)
+            right.unshift(right.splice(launcher, 1)[0]);
+        bar.leftWidgets = [];
+        bar.centerWidgets = [];
+        bar.rightWidgets = right;
+    }
 }
 
 // v42: dock apps follow the dock's icon size and magnification instead of their own copies
