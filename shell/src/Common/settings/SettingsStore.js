@@ -784,6 +784,19 @@ function migrateToVersion(obj, targetVersion) {
         settings.configVersion = 46;
     }
 
+    // v47: numbered workspaces on the left of a bar that has nothing there
+    if (currentVersion < 47 && targetVersion >= 47) {
+        for (const bar of Array.isArray(settings.barConfigs) ? settings.barConfigs : []) {
+            if (!bar || typeof bar !== "object" || bar.island === true || bar.dot === true)
+                continue;
+            const all = [].concat(bar.leftWidgets || [], bar.centerWidgets || [], bar.rightWidgets || []);
+            const has = all.some(w => (typeof w === "string" ? w : w && w.id) === "workspaceSwitcher");
+            if (!has && (!Array.isArray(bar.leftWidgets) || bar.leftWidgets.length === 0))
+                bar.leftWidgets = ["workspaceSwitcher"];
+        }
+        settings.configVersion = 47;
+    }
+
     return settings;
 }
 

@@ -86,7 +86,7 @@ var DEFAULTS = {
         workspaceIndicatorStyle: "pills",
         workspaceIndicatorRoundness: -1,
         workspaceIndicatorCompact: false,
-        showWorkspaceIndex: false,
+        showWorkspaceIndex: true,
         showWorkspaceName: false,
         showWorkspacePadding: false,
         workspacePaddingCount: 3,

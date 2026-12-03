@@ -59,16 +59,20 @@ Item {
                 id: mark
                 required property var modelData
                 required property int index
-                width: face.labelled ? Math.max(face.ui.m.height - 6, label.implicitWidth + 14) : 22
+                width: face.labelled ? Math.max(face.ui.m.slot, chip.width + 6) : 22
                 height: face.ui.m.height
 
+                // With labels: a round chip per workspace; the current one filled with the
+                // accent, the rest only on hover. Without: a dash, below.
                 Rectangle {
-                    anchors.fill: parent
-                    anchors.topMargin: 3
-                    anchors.bottomMargin: 3
-                    radius: face.ui.radius
-                    color: mark.modelData.active && face.labelled ? Qt.rgba(face.ui.accent.r, face.ui.accent.g, face.ui.accent.b, 0.16)
-                         : hover.containsMouse ? Qt.rgba(face.ui.text.r, face.ui.text.g, face.ui.text.b, 0.06) : "transparent"
+                    id: chip
+                    anchors.centerIn: parent
+                    height: face.labelled ? face.ui.m.pill - 4 : parent.height - 6
+                    width: face.labelled ? Math.max(height, label.implicitWidth + 14) : 22
+                    radius: height / 2
+                    color: mark.modelData.active && face.labelled ? face.ui.accent
+                         : hover.containsMouse ? Qt.rgba(face.ui.text.r, face.ui.text.g, face.ui.text.b, 0.08) : "transparent"
+                    Behavior on color { ColorAnimation { duration: 140 } }
                 }
 
                 Text {
@@ -76,10 +80,12 @@ Item {
                     visible: face.labelled
                     anchors.centerIn: parent
                     text: mark.modelData.label
-                    font.family: face.ui.mono
+                    font.family: face.ui.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: face.ui.m.text
-                    font.weight: mark.modelData.active ? Font.DemiBold : Font.Normal
-                    color: face.inkFor(mark.modelData)
+                    font.weight: mark.modelData.active ? Font.Bold : Font.Medium
+                    color: mark.modelData.active ? face.ui.surface : face.inkFor(mark.modelData)
+                    opacity: mark.modelData.active || mark.modelData.occupied || mark.modelData.urgent ? 1 : 0.5
                 }
 
                 Rectangle {
