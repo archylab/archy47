@@ -221,8 +221,8 @@ Window {
 
     // The shots: a state, then a picture.
     readonly property var steps: [
-        ["default-dark", () => { mode = "dark"; config = defaults; state = { hover: "clipboard", unread: true }; }],
-        ["default-light", () => { mode = "light"; state = { unread: true }; }],
+        ["default-dark", () => { mode = "dark"; config = defaults; state = { hover: "clipboard", unread: true, labels: true }; }],
+        ["default-light", () => { mode = "light"; state = { unread: true, labels: true }; }],
         ["open-and-states", () => {
             mode = "dark";
             state = { open: "controlCenterButton", labels: true, cpu: "87%", cpuHot: true, dnd: true, urgent: true, trayOpen: true };
