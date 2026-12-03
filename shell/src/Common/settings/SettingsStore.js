@@ -767,6 +767,16 @@ function migrateToVersion(obj, targetVersion) {
         settings.configVersion = 44;
     }
 
+    // v45: the Island takes the middle of a bar that has nothing there
+    if (currentVersion < 45 && targetVersion >= 45) {
+        for (const bar of Array.isArray(settings.barConfigs) ? settings.barConfigs : []) {
+            if (bar && typeof bar === "object" && bar.island !== true && bar.dot !== true
+                    && (!Array.isArray(bar.centerWidgets) || bar.centerWidgets.length === 0))
+                bar.centerWidgets = ["archelonIsland"];
+        }
+        settings.configVersion = 45;
+    }
+
     return settings;
 }
 

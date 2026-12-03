@@ -250,6 +250,13 @@ Singleton {
             "section": "right"
         },
         {
+            "id": "archelonIsland",
+            "text": I18n.tr("Island", "bar widget name, the clock that grows into music and notifications"),
+            "description": I18n.tr("The time, growing into what's playing or a new notification"),
+            "icon": "schedule",
+            "section": "center"
+        },
+        {
             "id": "archelonAgents",
             "text": I18n.tr("Agents", "bar widget name, AI agent plan limits"),
             "description": I18n.tr("AI agent plan limits with reset timers, and the agent console"),

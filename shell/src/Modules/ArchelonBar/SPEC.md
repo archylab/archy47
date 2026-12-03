@@ -17,7 +17,10 @@ few options, Hyprland only. The old bar (Modules/DBar) is gone.
   an icon (a busy CPU, an agent plan past 70 %).
 - Hover: a round `Theme.surfaceText` at 6 % behind the icon. Pressed or its popout open:
   accent at 16 %.
-- The default: one row on the right: launcher, tray, clipboard, Agents, notifications,
+- The Island (`archelonIsland`, IslandFace.qml) in the middle: the time and date, growing
+  on a spring into the playing track (cover, title, a dancing equaliser) or, for a few
+  seconds, a new notification.
+- The default: the Island, and one row on the right: launcher, tray, clipboard, Agents, notifications,
   battery, control centre (network, Bluetooth, volume). Settings v44 moves existing bars
   there and drops the word and figure widgets.
 

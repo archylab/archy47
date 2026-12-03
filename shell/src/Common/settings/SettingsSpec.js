@@ -1636,9 +1636,10 @@ var LOCAL_SPEC = {
                 position: 0,
                 screenPreferences: ["all"],
                 showOnLastDisplay: true,
-                // One row of icons, top right (no words, no figures: the popouts have them).
+                // The Island in the middle (the time, growing into music and notifications),
+                // and one row of icons top right (no words, no figures: the popouts have them).
                 leftWidgets: [],
-                centerWidgets: [],
+                centerWidgets: ["archelonIsland"],
                 rightWidgets: ["launcherButton", "systemTray", "clipboard", "archelonAgents", "notificationButton", "battery", "controlCenterButton"],
                 spacing: 4,
                 innerPadding: 2,

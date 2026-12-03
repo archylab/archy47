@@ -10,6 +10,7 @@ var WIDGETS = {
     workspaceSwitcher: "Workspaces",
     focusedWindow: "WindowTitle",
     clock: "Clock",
+    archelonIsland: "Island",
     weather: "Weather",
     music: "Media",
     systemTray: "Tray",
