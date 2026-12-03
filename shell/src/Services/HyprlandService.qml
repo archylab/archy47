@@ -582,6 +582,9 @@ hl.layer_rule({ match = { namespace = "^dms:dankisland$" }, no_anim = true })
 
 -- Desktop widgets are frosted glass: blur what's behind their cards (not the clear parts).
 hl.layer_rule({ match = { namespace = "^dms:desktop-widget:.*$" }, blur = true, ignore_alpha = 0.3 })
+
+-- Mission Control draws its own opening and closing: no fade of the layer on top.
+hl.layer_rule({ match = { namespace = "^archelon:mission-control$" }, no_anim = true })
 `;
 
         if (layoutXrayEnabled) {

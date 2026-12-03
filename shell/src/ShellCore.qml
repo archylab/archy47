@@ -3,6 +3,7 @@ import Quickshell
 import qs.Common
 import qs.Modules.ArchelonBar
 import qs.Modules.WorkspaceOverlays
+import qs.Modules.ArchelonMissionControl
 import qs.Services
 
 Item {
@@ -304,8 +305,7 @@ Item {
     LazyLoader {
         id: hyprlandOverviewLoader
         active: CompositorService.isHyprland
-        component: HyprlandOverview {
-            id: hyprlandOverview
-        }
+        // Mission Control (the 3-finger swipe up, Super + Tab, right click on the workspaces).
+        component: MissionControl {}
     }
 }

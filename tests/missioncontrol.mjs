@@ -1,0 +1,48 @@
+// Mission Control's layout (shell/src/Modules/ArchelonMissionControl/mc.js).
+// Run: node tests/missioncontrol.mjs (from the repo root)
+import { readFileSync } from "node:fs";
+const src = readFileSync(new URL("../shell/src/Modules/ArchelonMissionControl/mc.js", import.meta.url), "utf8").replace(".pragma library", "");
+const mc = new Function(src + "; return { layout, mix, newWorkspaceId };")();
+let fails = 0, count = 0;
+function expect(label, got, want) {
+  count++;
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) fails++;
+  console.log(ok ? `  ok    ${label}` : `  FAIL  ${label}\n        got:  ${JSON.stringify(got)}\n        want: ${JSON.stringify(want)}`);
+}
+const area = { x: 0, y: 200, w: 1600, h: 800 };
+const inside = r => r.x >= area.x - 0.01 && r.y >= area.y - 0.01 && r.x + r.w <= area.x + area.w + 0.01 && r.y + r.h <= area.y + area.h + 0.01;
+const overlap = (a, b) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
+
+console.log("== nothing");
+expect("no windows: nothing to lay out", mc.layout([], area, 24), []);
+
+console.log("== one small window");
+const one = mc.layout([{ x: 100, y: 100, w: 400, h: 300 }], area, 24);
+expect("never made larger than it is", [one[0].w, one[0].h], [400, 300]);
+expect("in the middle of the area", [one[0].x, one[0].y], [600, 450]);
+
+console.log("== two tiled halves");
+const halves = mc.layout([{ x: 960, y: 40, w: 950, h: 1030 }, { x: 10, y: 40, w: 950, h: 1030 }], area, 24);
+expect("both inside the area", halves.every(inside), true);
+expect("side by side, in their order on screen", halves[1].x < halves[0].x, true);
+expect("same shape as before", Math.abs(halves[0].w / halves[0].h - 950 / 1030) < 0.001, true);
+expect("they don't overlap", overlap(halves[0], halves[1]), false);
+
+console.log("== many windows");
+const many = [];
+for (let i = 0; i < 7; i++) many.push({ x: (i % 3) * 600, y: 50 + Math.floor(i / 3) * 400, w: 800, h: 500 });
+const laid = mc.layout(many, area, 24);
+expect("all seven inside the area", laid.every(inside), true);
+let any = false;
+for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) if (overlap(laid[i], laid[j])) any = true;
+expect("none overlap", any, false);
+expect("in more than one row", new Set(laid.map(r => Math.round(r.y))).size > 1, true);
+
+console.log("== helpers");
+expect("half way between two rectangles", mc.mix({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 20, w: 30, h: 50 }, 0.5), { x: 5, y: 10, w: 20, h: 30 });
+expect("a new workspace after the last", mc.newWorkspaceId([1, 4, 2]), 5);
+expect("no workspaces: 1", mc.newWorkspaceId([]), 1);
+
+console.log(fails ? `\n${fails} of ${count} failed` : `\nall ${count} passed`);
+process.exit(fails ? 1 : 0);
