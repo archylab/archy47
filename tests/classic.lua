@@ -229,11 +229,25 @@ expect("that window tiles, on a floating workspace", windows[1].floating, false)
 
 print("== Super + L again: tiles only what it floated")
 active_ws = { id = 1, name = "1" }
+windows[2].at, windows[2].size = { x = 300, y = 200 }, { x = 900, y = 600 }   -- moved and sized while floating
 C.toggle_workspace()
 expect("workspace 1 tiles", C.floats(1), false)
 expect("  no longer set apart", read(C.MODES), "2 floating")
 expect("what it floated tiles", windows[2].floating, false)
 expect("what floated on its own still floats", windows[3].floating, true)
+expect("  its floating place is noted", (read(C.GEOMETRY) or ""):find("a2 300 200 900 600", 1, true) ~= nil, true)
+
+print("== floating again: each window gets its own floating place back")
+windows[2].at, windows[2].size = { x = 8, y = 48 }, { x = 1904, y = 1024 }   -- the tiled layout's
+C.toggle_workspace()
+expect("exactly where and as big as it was", pos(windows[2]), "300,200 900x600")
+windows[2].at, windows[2].size = { x = 2000, y = 200 }, { x = 900, y = 600 }   -- off its screen now
+C.toggle_workspace()
+windows[2].at, windows[2].size = { x = 8, y = 48 }, { x = 1904, y = 1024 }
+C.toggle_workspace()
+expect("a place no longer on its screen: the opening size instead", pos(windows[2]) ~= "2000,200 900x600", true)
+C.toggle_workspace()
+expect("and back to tiled", C.floats(1), false)
 
 print("== Super + Shift + K: every workspace")
 C.toggle()

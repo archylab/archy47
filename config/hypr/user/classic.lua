@@ -18,6 +18,9 @@
 --   - Turning a busy workspace to floating keeps its arrangement: each window comes away
 --     from where it was tiled, drawn in a little and lowered to leave room for its
 --     titlebar. A window that had (nearly) the whole screen gets the opening size instead.
+--   - Each window remembers its floating size and place when its workspace tiles again,
+--     and gets exactly that back the next time it floats: switching back and forth
+--     changes nothing.
 --   - Turning it back tiles only what floating floated. A dialog, or a window floated with
 --     Super + T, still floats. Each window carries that on itself (a tag), so it survives
 --     a config reload and follows the window to another workspace.
@@ -36,6 +39,7 @@ local RUN = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 M.STATE = STATE_DIR .. "/desktop-mode"                 -- "classic" or "keyboard": every workspace
 M.MODES = RUN .. "/archelon-workspace-modes"           -- "<id> floating|tiling": set apart with Super + L
 M.CURRENT = RUN .. "/archelon-desktop-mode"            -- the workspace in front, for the shell
+M.GEOMETRY = RUN .. "/archelon-float-geometry"         -- "<address> x y w h": each window's floating place
 M.MINIMIZED = "special:minimized"
 
 M.TAG_FLOATED = "archelon-floated"   -- floated by its workspace: tiled again when that ends
@@ -260,6 +264,38 @@ function M.place(w, spot)
 end
 
 -- Floating and tiling a workspace's windows ---------------------------------------------
+-- Each window's floating place, by address, kept while the session lasts.
+local function load_geometry()
+  local t = {}
+  for addr, x, y, w, h in (read(M.GEOMETRY) or ""):gmatch("(%S+) (%-?%d+) (%-?%d+) (%d+) (%d+)") do
+    t[addr] = { x = tonumber(x), y = tonumber(y), w = tonumber(w), h = tonumber(h) }
+  end
+  return t
+end
+
+local function save_geometry(t)
+  local alive = {}
+  for _, w in ipairs(hl.get_windows() or {}) do alive[w.address] = true end
+  local lines = {}
+  for addr, g in pairs(t) do
+    if alive[addr] then
+      lines[#lines + 1] = string.format("%s %d %d %d %d", addr, g.x, g.y, g.w, g.h)
+    end
+  end
+  write(M.GEOMETRY, table.concat(lines, "\n") .. "\n")
+end
+
+-- Its remembered place, if that is still on its screen.
+local function remembered(w, g)
+  local m = w.monitor
+  if not (g and m and m.width) then return false end
+  local a = free_area(m)
+  if g.x < a.x or g.y < a.y or g.x + g.w > a.x + a.w or g.y + g.h > a.y + a.h then return false end
+  hl.dispatch(hl.dsp.window.resize({ x = g.w, y = g.h, window = sel(w) }))
+  hl.dispatch(hl.dsp.window.move({ x = g.x, y = g.y, window = sel(w) }))
+  return true
+end
+
 local function floated_by_us()
   local set = {}
   for _, w in ipairs(hl.get_windows() or {}) do
@@ -278,15 +314,21 @@ local function float_all(windows)
       going[#going + 1] = { w = w, spot = { x = w.at.x, y = w.at.y, w = w.size.x, h = w.size.y } }
     end
   end
+  local places = #going > 0 and load_geometry() or {}
   for _, g in ipairs(going) do
     float(g.w, true)
-    pcall(M.place, g.w, g.spot)
+    local ok, done = pcall(remembered, g.w, places[g.w.address])
+    if not (ok and done) then pcall(M.place, g.w, g.spot) end
   end
 end
 
 -- Only what a workspace floated tiles again; a pinned window stays pinned (and floating).
-local function tile(w, ours)
+-- Its floating place is noted first, for the next time.
+local function tile(w, ours, places)
   if not ours[w.address] or w.pinned then return end
+  if places and w.floating and w.at and w.size then
+    places[w.address] = { x = w.at.x, y = w.at.y, w = w.size.x, h = w.size.y }
+  end
   tag(w, M.TAG_FLOATED, false)
   float(w, false)
 end
@@ -294,13 +336,19 @@ end
 -- Bring windows in line with their workspace's mode. `workspace`: where a window that is
 -- still on its way is going.
 function M.arrange(windows, workspace)
-  local floating, ours = {}, floated_by_us()
+  local floating, ours, places, tiled = {}, floated_by_us(), load_geometry(), false
   for _, w in ipairs(windows) do
     local id = tonumber((workspace and workspace.id) or (w.workspace and w.workspace.id))
     if id and id >= 1 then
-      if M.floats(id) then floating[#floating + 1] = w else tile(w, ours) end
+      if M.floats(id) then
+        floating[#floating + 1] = w
+      elseif ours[w.address] and not w.pinned then
+        tile(w, ours, places)
+        tiled = true
+      end
     end
   end
+  if tiled then save_geometry(places) end
   float_all(floating)
 end
 
